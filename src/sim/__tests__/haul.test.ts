@@ -5,6 +5,7 @@ import { serialize, deserialize, encodeTerrain } from "../save";
 import { totalVolume } from "../materials";
 import type { TruckAI } from "../ai";
 import { stepVehicle, setMode, emptyInput } from "../controls";
+import { LAYOUT } from "../generate";
 
 const run = (w: World, seconds: number) => {
   for (let i = 0; i < seconds * 10; i++) w.step(0.1);
@@ -14,11 +15,11 @@ describe("autonomous haul cycle", () => {
   it("excavator digs, loads a truck, truck follows roads and dumps", () => {
     const w = new World();
     w.timeScale = 1;
-    const surfaceBefore = w.terrain.heightAt(-43, 28.5);
+    const surfaceBefore = w.terrain.heightAt(-64, 0);
     run(w, 900);
     const ex = w.vehicle("ex1")!;
     expect(w.stats.overburdenM3 + w.stats.coalMinedT).toBeGreaterThan(0);
-    expect(w.terrain.heightAt(-43, 28.5)).toBeLessThanOrEqual(surfaceBefore);
+    expect(w.terrain.heightAt(-64, 0)).toBeLessThanOrEqual(surfaceBefore);
     expect(w.stats.loadsHauled).toBeGreaterThanOrEqual(1);
     const hts = w.vehicles.filter((v) => v.spec.code === "HT-60");
     for (const h of hts) {
@@ -33,14 +34,16 @@ describe("autonomous haul cycle", () => {
     expect(coalVol + w.stats.spoilDumpedM3 + inTransit).toBeLessThanOrEqual(mined + 0.5);
   }, 60000);
 
-  it("trucks never leave the road network corridor by more than a few metres", () => {
+  it("trucks stay on the road network except on the pit floor working area", () => {
     const w = new World();
     w.timeScale = 1;
     let maxOff = 0;
     for (let i = 0; i < 3000; i++) {
       w.step(0.1);
       if (i % 20) continue;
-      for (const v of w.vehicles) if (v.spec.code === "HT-60" && w.terrain.surface(0) !== undefined) {
+      for (const v of w.vehicles) if (v.spec.code === "HT-60") {
+        // The loading bay beside the excavator lies on the open pit floor, off the road network.
+        if (v.x < LAYOUT.rampFoot.x + 2 && v.z > -2 && v.z < 48) continue;
         const near = w.roads.nearestRoadPoint(v.x, v.z);
         if (near && near.dist < 60) maxOff = Math.max(maxOff, near.dist);
       }
