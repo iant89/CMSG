@@ -64,3 +64,8 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | Property expansion, contracts, finance screens | ❌ |
 | Game controller | 🟡 basic mapping, untested on hardware |
 | Save/load | 🟡 covers terrain, fleet, weather, clock, stats; not employees/inspections (do not exist yet) |
+
+## Truck bed and bucket loads
+- HT-60 and DT-20 bodies hold a cell heightfield of the real material (`src/sim/bedgrid.ts`). Empty bodies draw nothing. Buckets heap material where they land, heaps slump to repose, slide to the tailgate when the body is raised, and drain tailgate-first when tipped.
+- The shovel AI tamps a heap that stands over the walls with the closed bucket (`tamp` phase) so the next bucket fits.
+- Load meshes are separate attachable pieces (`src/render/bedLoad.ts`), vertex-coloured from the material mix. Bucket loads on the excavator, backhoe and loaders use the same look. Verified only with WebGL screenshots.
