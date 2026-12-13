@@ -1,3 +1,4 @@
+import { diggerTip } from "../vehicles";
 import { describe, expect, it } from "vitest";
 import { World } from "../world";
 import { serialize, deserialize, encodeTerrain } from "../save";
@@ -13,11 +14,11 @@ describe("autonomous haul cycle", () => {
   it("excavator digs, loads a truck, truck follows roads and dumps", () => {
     const w = new World();
     w.timeScale = 1;
-    const surfaceBefore = w.terrain.heightAt(-50, 28.5);
+    const surfaceBefore = w.terrain.heightAt(-43, 28.5);
     run(w, 900);
     const ex = w.vehicle("ex1")!;
     expect(w.stats.overburdenM3 + w.stats.coalMinedT).toBeGreaterThan(0);
-    expect(w.terrain.heightAt(-50, 28.5)).toBeLessThanOrEqual(surfaceBefore);
+    expect(w.terrain.heightAt(-43, 28.5)).toBeLessThanOrEqual(surfaceBefore);
     expect(w.stats.loadsHauled).toBeGreaterThanOrEqual(1);
     const hts = w.vehicles.filter((v) => v.spec.code === "HT-60");
     for (const h of hts) {
@@ -148,5 +149,52 @@ describe("save/load", () => {
     }
     expect(worst).toBeLessThan(0.9);
   });
+
+  it("the bucket centres over the truck bed and tips once per pass", () => {
+    const w = new World();
+    w.timeScale = 1;
+    const ex = w.vehicle("ex1")!;
+    const d = ex.digger!;
+    let prevPhase = "";
+    let reversals = 0;
+    let lastDir = 0;
+    let prevBucket = d.bucket;
+    let prevLoad = d.loadVol;
+    let worstOffset = 0;
+    let passes = 0;
+    for (let i = 0; i < 6000; i++) {
+      w.step(0.1);
+      const ai = ex.ai as { phase: string };
+      if (ai.phase === "dump") {
+        if (prevPhase !== "dump") {
+          reversals = 0;
+          lastDir = 0;
+          passes++;
+        }
+        const dir = Math.sign(d.bucket - prevBucket);
+        if (dir !== 0 && lastDir !== 0 && dir !== lastDir) reversals++;
+        if (dir !== 0) lastDir = dir;
+        if (d.loadVol < prevLoad - 1e-6 && prevLoad > 0.8) {
+          // material is leaving the bucket: the tip must sit over a truck bed centre
+          const tip = diggerTip(ex);
+          let best = Infinity;
+          for (const h of w.vehicles) {
+            if (!h.spec.hauler) continue;
+            const bx = h.x - Math.sin(h.yaw) * h.spec.halfL * 0.3;
+            const bz = h.z - Math.cos(h.yaw) * h.spec.halfL * 0.3;
+            best = Math.min(best, Math.hypot(tip.x - bx, tip.z - bz));
+          }
+          worstOffset = Math.max(worstOffset, best);
+        }
+        expect(reversals).toBeLessThanOrEqual(2);
+      }
+      prevPhase = ai.phase;
+      prevBucket = d.bucket;
+      prevLoad = d.loadVol;
+    }
+    expect(passes).toBeGreaterThan(3);
+    expect(worstOffset).toBeLessThan(2.3);
+  });
+
 });
 void stepVehicle;
