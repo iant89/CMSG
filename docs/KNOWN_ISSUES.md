@@ -12,3 +12,4 @@
 - **Save size.** Terrain delta is JSON+base64 in `localStorage` (~38 bytes per changed vertex); heavily excavated worlds may approach the 5 MB browser limit. Planned: IndexedDB.
 - **Bundle size** ~1.1 MB (three/webgpu). Code splitting is planned.
 - **Mobile performance is unmeasured on real devices.** Defaults to "low" quality on coarse-pointer devices with dynamic resolution on.
+- **Trucks do not turn around and back in.** Loaded trucks still leave the load spot by looping around the excavator end of the pit. A real loading bay (return loop through the spot, or a reverse-in stage point) is needed so trucks queue, turn, and exit in a straight line.

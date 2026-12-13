@@ -24,7 +24,7 @@ export const LAYOUT = {
   /** Foot of the haul ramp on the pit floor. */
   rampFoot: { x: -22, z: 34 },
   loadNode: { x: -40, z: 36 },
-  excavator: { x: -40, z: 28.5, yaw: -Math.PI / 2 },
+  excavator: { x: -36, z: 28.5, yaw: -Math.PI / 2 },
   rampTop: { x: 90, z: 36 },
   junction2: { x: 104, z: 0 },
   dumpNode: { x: 88, z: -62 },

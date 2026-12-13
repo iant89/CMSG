@@ -34,8 +34,26 @@ export interface TruckAI {
 
 export const newTruckAI = (): TruckAI => ({ state: "park", route: null, idx: 0, dest: "LOAD", timer: 0, replanTimer: 0, dumpN: 0, cargoDest: "DUMP", loads: 0, stuck: 0, reverse: 0, blockT: 0 });
 
-function planTo(v: Vehicle, ai: TruckAI, roads: RoadNetwork, dest: string): boolean {
-  const from = roads.nearestNode(v.x, v.z);
+function planTo(v: Vehicle, ai: TruckAI, roads: RoadNetwork, dest: string, ahead = false): boolean {
+  let from = roads.nearestNode(v.x, v.z);
+  if (ahead) {
+    // Leaving a loading spot: join the road at the node in front of the truck so it drives straight out
+    // instead of turning around inside the pit.
+    const [fx, fz] = fwdOf(v.yaw);
+    const near = Math.hypot(from.x - v.x, from.z - v.z);
+    if ((from.x - v.x) * fx + (from.z - v.z) * fz < 0) {
+      let best = Infinity;
+      for (const n of roads.nodes.values()) {
+        const dx = n.x - v.x;
+        const dz = n.z - v.z;
+        const d = Math.hypot(dx, dz);
+        if (dx * fx + dz * fz > 0.5 * d && d < near + 30 && d < best) {
+          best = d;
+          from = n;
+        }
+      }
+    }
+  }
   const route = roads.findRoute(from.id, dest);
   if (!route) {
     ai.route = null;
@@ -301,7 +319,13 @@ function line(x0: number, z0: number, x1: number, z1: number): { x: number; z: n
 /** Where a truck should stand to be loaded: beside the working shovel, on its right. */
 /** True when another haul truck is standing on (or just short of) the loading spot. */
 function spotTaken(v: Vehicle, env: Env, spot: { x: number; z: number }): boolean {
-  return env.vehicles.some((o) => o !== v && o.spec.hauler && Math.hypot(o.x - spot.x, o.z - spot.z) < 8 && Math.hypot(o.x - v.x, o.z - v.z) < Math.hypot(spot.x - v.x, spot.z - v.z) + 8);
+  return env.vehicles.some((o) => {
+    if (o === v || !o.spec.hauler) return false;
+    const st = (o.ai as TruckAI | null)?.state;
+    const near = Math.hypot(o.x - spot.x, o.z - spot.z);
+    // Another truck is being loaded there, or is leaving it and still in the way.
+    return (st === "loading" && near < 5) || (near < 4.5 && Math.abs(o.speed) < 0.6) || (st === "toDump" && near < 7 && totalVolume(o.load) > 1);
+  });
 }
 
 export function loadSpot(env: Env): { x: number; z: number } | null {
@@ -535,24 +559,30 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
     }
     case "dump": {
       const truck = loadingTruck(v, env);
-      // The truck moved (or was never reachable from this pose): re-aim over its bed before tipping.
+      let tipOk = false;
       if (truck) {
+        // Keep the bucket centred over the bed: swing, boom and stick servo to the bed centre while the bucket tips.
         const [tfx, tfz] = fwdOf(truck.yaw);
-        const off = Math.hypot(tip0.x - (truck.x - tfx * truck.spec.halfL * 0.3), tip0.z - (truck.z - tfz * truck.spec.halfL * 0.3));
-        if (off > 2.6 && d.loadVol > 0.02) {
+        const bedX = truck.x - tfx * truck.spec.halfL * 0.3;
+        const bedZ = truck.z - tfz * truck.spec.halfL * 0.3;
+        const ang = wrapAngle(Math.atan2(bedX - v.x, bedZ - v.z) - v.yaw);
+        const bd = Math.hypot(bedX - v.x, bedZ - v.z);
+        const ik = solveArm(dims, bd - dims.fwd, truck.y + 4.4 - (v.y + dims.h), 0.2);
+        const off = Math.hypot(tip0.x - bedX, tip0.z - bedZ);
+        if (off > 4.5 && d.loadVol > 0.02) {
           ai.phase = "swingTo";
           ai.t = 0;
           break;
         }
+        tipOk = off < 2.0 || tip0.a3 > DUMP_ANGLE - 0.3;
+        const sw = moveTo(d.swing, ang, dims.rates.swing, dt);
+        const bm = moveTo(d.boom, ik.boom, dims.rates.boom, dt);
+        const st = moveTo(d.stick, ik.stick, dims.rates.stick, dt);
+        const bk = moveTo(d.bucket, tipOk ? ik.bucket : d.bucket, dims.rates.bucket, dt);
+        stepDiggerJoints(v, { swing: sw.u, boom: bm.u, stick: st.u, bucket: bk.u }, env, dt);
+      } else {
+        stepDiggerJoints(v, { swing: 0, boom: 0, stick: 0, bucket: 0 }, env, dt);
       }
-      const dir = v.yaw + d.swing;
-      const reach = Math.hypot(tip0.x - v.x, tip0.z - v.z);
-      const dumpPose = solveArm(dims, reach - dims.fwd, tip0.y - (v.y + dims.h), 0.2);
-      const sw = moveTo(d.bucket, dumpPose.bucket, dims.rates.bucket, dt);
-      // Only tip the bucket while a truck with room is under it; otherwise hold the load.
-      stepDiggerJoints(v, { swing: 0, boom: 0, stick: 0, bucket: truck ? sw.u : 0 }, env, dt);
-      void dir;
-      void truck;
       if (d.loadVol < 0.02) {
         ai.phase = "swingBack";
         ai.cycles++;
@@ -633,10 +663,16 @@ function nextStation(v: Vehicle, t: Terrain): { x: number; z: number } | null {
     if (ok(c)) return c;
   }
   if (row + 1 < ROW_Z.length) {
-    const c = { x: -40, z: ROW_Z[row + 1]! };
+    const c = { x: -36, z: ROW_Z[row + 1]! };
     if (ok(c)) return c;
   }
   return null;
+}
+
+function nearSpot(o: Vehicle, ex: Vehicle): boolean {
+  const rx = Math.cos(ex.yaw);
+  const rz = -Math.sin(ex.yaw);
+  return Math.hypot(o.x - (ex.x + rx * 7.6), o.z - (ex.z + rz * 7.6)) < 5.5;
 }
 
 /** The haul truck currently spotted for loading (stopped near the excavator). */
@@ -645,7 +681,7 @@ function loadingTruck(v: Vehicle, env: Env): Vehicle | null {
     if (!o.spec.hauler || o.mode !== "auto") continue;
     const ai = o.ai as TruckAI | null;
     if (!ai || ai.state !== "loading") continue;
-    if (Math.hypot(o.x - v.x, o.z - v.z) < 12 && Math.abs(o.speed) < 0.4 && totalVolume(o.load) < o.spec.capacity - 0.05) return o;
+    if (Math.hypot(o.x - v.x, o.z - v.z) < 12 && Math.abs(o.speed) < 0.4 && nearSpot(o, v) && totalVolume(o.load) < o.spec.capacity - 0.05) return o;
   }
   return null;
 }
