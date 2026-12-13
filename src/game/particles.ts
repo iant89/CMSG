@@ -1,10 +1,13 @@
-"use strict";
-// =========================================================================
-// 8. PARTICLES (GRAVEL STREAM & WELDING SPARKS)
-// =========================================================================
-const particles = [];
+import * as THREE from "three";
+import type { Particle } from "./types";
+import { scene } from "./renderer";
+
+// 8. Particles: gravel streams and welding sparks.
+
+export const particles: Particle[] = [];
 const sparkGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
-function spawnParticles(x, y, z, colorHex, count = 14) {
+
+export function spawnParticles(x: number, y: number, z: number, colorHex: number, count = 14): void {
   const mat = new THREE.MeshBasicMaterial({ color: colorHex });
   for (let i = 0; i < count; i++) {
     const m = new THREE.Mesh(sparkGeo, mat);
@@ -19,4 +22,3 @@ function spawnParticles(x, y, z, colorHex, count = 14) {
     });
   }
 }
-

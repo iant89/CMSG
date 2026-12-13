@@ -1,11 +1,26 @@
-"use strict";
-// =========================================================================
-// 4. PASS 5A–5C ULTRA-POLY FACTORIES, KINEMATICS & 2-PHASE HYDRAULICS
-// =========================================================================
-const allHydraulics = [];
+import * as THREE from "three";
+import { MAT } from "./materials";
+import { scene } from "./renderer";
 
-class HydraulicCylinder2Phase {
-  constructor(pinA, pinB, radius = 0.09, barrelMat = MAT.steelDark) {
+// 4. Ultra-poly part factories, kinematic solvers and two-phase hydraulics.
+
+export const allHydraulics: HydraulicCylinder2Phase[] = [];
+
+// A hydraulic cylinder whose barrel, sleeve and rod telescope between two pin points.
+export class HydraulicCylinder2Phase {
+  pinA: THREE.Object3D;
+  pinB: THREE.Object3D;
+  root: THREE.Group;
+  outer: THREE.Mesh;
+  mid: THREE.Mesh;
+  rod: THREE.Mesh;
+  capA: THREE.Mesh;
+  capB: THREE.Mesh;
+  private readonly vA = new THREE.Vector3();
+  private readonly vB = new THREE.Vector3();
+  private restLen: number | null = null;
+
+  constructor(pinA: THREE.Object3D, pinB: THREE.Object3D, radius = 0.09, barrelMat: THREE.Material = MAT.steelDark) {
     this.pinA = pinA;
     this.pinB = pinB;
     this.root = new THREE.Group();
@@ -27,34 +42,31 @@ class HydraulicCylinder2Phase {
     gRod.rotateX(Math.PI / 2);
     this.rod = new THREE.Mesh(gRod, MAT.chrome);
 
-    // End clevis caps
+    // End clevis caps.
     const gCap = new THREE.CylinderGeometry(radius * 1.15, radius * 1.15, radius * 1.6, 12);
     gCap.rotateZ(Math.PI / 2);
     this.capA = new THREE.Mesh(gCap, MAT.steel);
     this.capB = new THREE.Mesh(gCap, MAT.steel);
 
     this.root.add(this.outer, this.mid, this.rod, this.capA, this.capB);
-    this._vA = new THREE.Vector3();
-    this._vB = new THREE.Vector3();
-    this._restLen = null;
     allHydraulics.push(this);
   }
 
-  update() {
-    this.pinA.getWorldPosition(this._vA);
-    this.pinB.getWorldPosition(this._vB);
-    const dist = this._vA.distanceTo(this._vB);
+  update(): void {
+    this.pinA.getWorldPosition(this.vA);
+    this.pinB.getWorldPosition(this.vB);
+    const dist = this.vA.distanceTo(this.vB);
     if (!isFinite(dist) || dist < 0.05) return;
-    if (this._restLen === null) this._restLen = dist;
+    if (this.restLen === null) this.restLen = dist;
 
-    this.root.position.copy(this._vA);
-    this.root.lookAt(this._vB);
+    this.root.position.copy(this.vA);
+    this.root.lookAt(this.vB);
 
-    const baseBarrel = Math.min(dist * 0.52, this._restLen * 0.58);
+    const baseBarrel = Math.min(dist * 0.52, this.restLen * 0.58);
     const maxStroke = Math.max(0.1, dist - baseBarrel);
-    const extRatio = Math.max(0, Math.min(1, (dist - this._restLen * 0.72) / (this._restLen * 0.65)));
+    const extRatio = Math.max(0, Math.min(1, (dist - this.restLen * 0.72) / (this.restLen * 0.65)));
 
-    // Phase 1 (0–50%): mid-sleeve extends; Phase 2 (50–100%): chrome rod telescopes out
+    // Phase 1 (0–50%): mid-sleeve extends. Phase 2 (50–100%): chrome rod telescopes out.
     const phase1 = Math.min(1, extRatio * 2);
     const midLen = Math.max(0.08, maxStroke * (0.35 + 0.35 * phase1));
     const rodStart = baseBarrel + midLen * 0.75;
@@ -69,14 +81,14 @@ class HydraulicCylinder2Phase {
   }
 }
 
-function makePin(parent, x, y, z) {
+export function makePin(parent: THREE.Object3D, x: number, y: number, z: number): THREE.Object3D {
   const p = new THREE.Object3D();
   p.position.set(x, y, z);
   parent.add(p);
   return p;
 }
 
-function createClevisEar(parent, x, y, z, scale = 1) {
+export function createClevisEar(parent: THREE.Object3D, x: number, y: number, z: number, scale = 1): THREE.Group {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   const plateG = new THREE.BoxGeometry(0.08 * scale, 0.28 * scale, 0.28 * scale);
@@ -91,7 +103,7 @@ function createClevisEar(parent, x, y, z, scale = 1) {
   return g;
 }
 
-function createLinkBar(len, w = 0.14, t = 0.12, mat = MAT.steel) {
+export function createLinkBar(len: number, w = 0.14, t = 0.12, mat: THREE.Material = MAT.steel): THREE.Group {
   const g = new THREE.Group();
   const bar = new THREE.Mesh(new THREE.BoxGeometry(t, w, len), mat);
   bar.position.z = len / 2;
@@ -105,8 +117,10 @@ function createLinkBar(len, w = 0.14, t = 0.12, mat = MAT.steel) {
   return g;
 }
 
-// Clamped NaN-safe 2D circle-circle intersection solver (Pass 5B)
-function solveCircleIntersection2D(x0, y0, r0, x1, y1, r1, flip = 1) {
+// Clamped, NaN-safe 2D circle-circle intersection solver used by the linkage solvers.
+export function solveCircleIntersection2D(
+  x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, flip = 1
+): { x: number; y: number } {
   const dx = x1 - x0, dy = y1 - y0;
   let d = Math.hypot(dx, dy);
   if (!isFinite(d) || d < 1e-4) return { x: x0 + r0, y: y0 };
@@ -122,9 +136,19 @@ function solveCircleIntersection2D(x0, y0, r0, x1, y1, r1, flip = 1) {
   return { x: xm + rx, y: ym + ry };
 }
 
-// Cached Ultra-Poly Wheel (Lathe tire + chevron lugs + deep-dish rim + lug bolts)
-const wheelCache = new Map();
-function createUltraPolyWheel(radius = 0.65, width = 0.44) {
+interface WheelGeometries {
+  tireGeo: THREE.BufferGeometry;
+  rimGeo: THREE.BufferGeometry;
+  hubGeo: THREE.BufferGeometry;
+  lugGeo: THREE.BufferGeometry;
+  boltGeo: THREE.BufferGeometry;
+}
+
+// Shared geometry is cached per wheel size.
+const wheelCache = new Map<string, WheelGeometries>();
+
+// Lathe tire, chevron lugs, deep-dish rim and lug bolts.
+export function createUltraPolyWheel(radius = 0.65, width = 0.44): THREE.Group {
   const key = radius.toFixed(2) + "_" + width.toFixed(2);
   if (!wheelCache.has(key)) {
     const hw = width * 0.5;
@@ -147,7 +171,7 @@ function createUltraPolyWheel(radius = 0.65, width = 0.44) {
     boltGeo.rotateZ(Math.PI / 2);
     wheelCache.set(key, { tireGeo, rimGeo, hubGeo, lugGeo, boltGeo });
   }
-  const c = wheelCache.get(key);
+  const c = wheelCache.get(key)!;
   const g = new THREE.Group();
   const tire = new THREE.Mesh(c.tireGeo, MAT.rubber);
   tire.castShadow = true;
@@ -170,8 +194,8 @@ function createUltraPolyWheel(radius = 0.65, width = 0.44) {
   return g;
 }
 
-// Ultra-Poly Crawler Track Assembly
-function createUltraPolyTrackAssembly(length = 4.2, height = 0.92, width = 0.62) {
+// Crawler track assembly: frame, idlers, rollers and grouser pads.
+export function createUltraPolyTrackAssembly(length = 4.2, height = 0.92, width = 0.62): THREE.Group {
   const g = new THREE.Group();
   const frame = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, height * 0.42, length * 0.84), MAT.steelDark);
   frame.position.y = height * 0.5;
@@ -193,7 +217,7 @@ function createUltraPolyTrackAssembly(length = 4.2, height = 0.92, width = 0.62)
     r.position.set(0, height * 0.17, i * (length * 0.11));
     g.add(r);
   }
-  // 22 Steel Grouser Pads around loop
+  // Steel grouser pads around the loop.
   const padG = new THREE.BoxGeometry(width, 0.08, 0.22);
   for (let i = 0; i < 10; i++) {
     const z = -length * 0.42 + (i / 9) * (length * 0.84);
@@ -206,8 +230,8 @@ function createUltraPolyTrackAssembly(length = 4.2, height = 0.92, width = 0.62)
   return g;
 }
 
-// Sculpted ROPS Cab
-function createSculptedCab(w = 1.4, h = 1.65, d = 1.7, bodyMat = MAT.yellow) {
+// Sculpted ROPS cab.
+export function createSculptedCab(w = 1.4, h = 1.65, d = 1.7, bodyMat: THREE.Material = MAT.yellow): THREE.Group {
   const g = new THREE.Group();
   const base = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.34, d), bodyMat);
   base.position.y = h * 0.17;
@@ -217,7 +241,7 @@ function createSculptedCab(w = 1.4, h = 1.65, d = 1.7, bodyMat = MAT.yellow) {
   const roof = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, h * 0.1, d * 1.04), MAT.steelDark);
   roof.position.y = h * 0.95;
   roof.castShadow = true;
-  // 4 ROPS pillars
+  // Four ROPS pillars.
   const pilG = new THREE.BoxGeometry(0.09, h * 0.6, 0.09);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const p = new THREE.Mesh(pilG, MAT.steelDark);
@@ -232,13 +256,15 @@ function createSculptedCab(w = 1.4, h = 1.65, d = 1.7, bodyMat = MAT.yellow) {
   return g;
 }
 
-// Pass 5A: Sculpted High-Poly Curved Bucket with 16-segment C-profile & Pinned Chisel Teeth
-function createSculptedBucket(width = 1.6, depth = 1.1, height = 1.0, teethCount = 5, inward = false) {
+// Curved high-poly bucket with a 16-segment C-profile and pinned chisel teeth.
+export function createSculptedBucket(
+  width = 1.6, depth = 1.1, height = 1.0, teethCount = 5, inward = false
+): THREE.Group {
   const g = new THREE.Group();
   const shape = new THREE.Shape();
   const segs = 16;
   const thick = 0.09;
-  // Outer C-curve
+  // Outer C-curve.
   shape.moveTo(0, height * 0.5);
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
@@ -249,7 +275,7 @@ function createSculptedBucket(width = 1.6, depth = 1.1, height = 1.0, teethCount
   }
   shape.lineTo(depth, -height * 0.5);
   shape.lineTo(depth, -height * 0.5 + thick);
-  // Inner C-curve
+  // Inner C-curve.
   for (let i = segs; i >= 0; i--) {
     const t = i / segs;
     const a = Math.PI * 0.55 + t * Math.PI * 0.95;
@@ -261,12 +287,12 @@ function createSculptedBucket(width = 1.6, depth = 1.1, height = 1.0, teethCount
 
   const shellGeo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
   shellGeo.translate(0, 0, -width / 2);
-  shellGeo.rotateY(-Math.PI / 2); // now extends along +Z (forward lip)
+  shellGeo.rotateY(-Math.PI / 2); // Now extends along +Z (forward lip).
   const shell = new THREE.Mesh(shellGeo, MAT.steelDark);
   shell.castShadow = true;
   g.add(shell);
 
-  // Side cheeks + bolt-on side cutters
+  // Side cheeks.
   const cheekShape = new THREE.Shape();
   cheekShape.moveTo(0, height * 0.5);
   cheekShape.quadraticCurveTo(-depth * 0.25, 0, 0, -height * 0.5);
@@ -281,12 +307,12 @@ function createSculptedBucket(width = 1.6, depth = 1.1, height = 1.0, teethCount
   cR.position.x = width / 2;
   g.add(cL, cR);
 
-  // Top spill guard
+  // Top spill guard.
   const guard = new THREE.Mesh(new THREE.BoxGeometry(width * 0.96, 0.14, 0.1), MAT.yellowDark);
   guard.position.set(0, height * 0.54, 0.05);
   g.add(guard);
 
-  // Distinct Tapered Chisel Teeth with Shank Adapters & Brass Retention Pins
+  // Tapered chisel teeth with shank adapters and brass retention pins.
   for (let i = 0; i < teethCount; i++) {
     const tx = -width * 0.42 + (teethCount > 1 ? (i / (teethCount - 1)) * width * 0.84 : 0);
     const tGrp = new THREE.Group();
@@ -307,8 +333,8 @@ function createSculptedBucket(width = 1.6, depth = 1.1, height = 1.0, teethCount
   return g;
 }
 
-// Pass 5A: Contoured 16-segment Semi-U Dozer Blade
-function createContouredDozerBlade(width = 4.2, height = 1.45) {
+// Contoured 16-segment semi-U dozer blade.
+export function createContouredDozerBlade(width = 4.2, height = 1.45): THREE.Group {
   const g = new THREE.Group();
   const shape = new THREE.Shape();
   const segs = 16;
@@ -333,7 +359,7 @@ function createContouredDozerBlade(width = 4.2, height = 1.45) {
   face.castShadow = true;
   g.add(face);
 
-  // Semi-U angled side wings
+  // Semi-U angled side wings.
   const wingG = new THREE.BoxGeometry(width * 0.18, height * 0.96, 0.16);
   const wL = new THREE.Mesh(wingG, MAT.yellow);
   wL.position.set(-width * 0.44, 0, 0.22);
@@ -341,7 +367,7 @@ function createContouredDozerBlade(width = 4.2, height = 1.45) {
   const wR = new THREE.Mesh(wingG, MAT.yellow);
   wR.position.set(width * 0.44, 0, 0.22);
   wR.rotation.y = -0.36;
-  // Bolted cutting edge + top spill rack + rear box ribs
+  // Bolted cutting edge, top spill rack and rear box ribs.
   const edge = new THREE.Mesh(new THREE.BoxGeometry(width * 0.98, 0.14, 0.12), MAT.steelDark);
   edge.position.set(0, -height * 0.48, 0.08);
   const rack = new THREE.Mesh(new THREE.BoxGeometry(width * 0.76, 0.24, 0.08), MAT.steelDark);
@@ -356,8 +382,8 @@ function createContouredDozerBlade(width = 4.2, height = 1.45) {
   return g;
 }
 
-// Pass 5A: Contoured 16-segment Grader Moldboard
-function createContouredGraderMoldboard(width = 3.9, height = 0.72) {
+// Contoured 16-segment grader moldboard.
+export function createContouredGraderMoldboard(width = 3.9, height = 0.72): THREE.Group {
   const g = new THREE.Group();
   const shape = new THREE.Shape();
   for (let i = 0; i <= 16; i++) {
@@ -385,4 +411,3 @@ function createContouredGraderMoldboard(width = 3.9, height = 0.72) {
   g.add(mb, edge, rail);
   return g;
 }
-
