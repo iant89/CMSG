@@ -1,7 +1,9 @@
 import * as THREE from "three/webgpu";
 import { diggerDims, type Vehicle, type VehicleCode } from "../sim/vehicles";
 import { EX_DIMS, BH_DIMS } from "../sim/vehicles";
-import { Kit, Ram, anchor, mergeGeometries, triangleCount } from "./kit";
+import { Kit, Ram, anchor, mergeGeometries, triangleCount, withSharedGeometry, type Lod } from "./kit";
+import { M, mat } from "./materials";
+import * as D from "./detail";
 import { DOZER_BLADE, GRADER_BLADE, dozerBladeOffset, dozerBladeTilt, graderBladeAngle, graderBladeOffset } from "../sim/earthwork";
 
 /**
@@ -11,24 +13,7 @@ import { DOZER_BLADE, GRADER_BLADE, dozerBladeOffset, dozerBladeTilt, graderBlad
  * hydraulic rams, rails, lights) used near the camera, and a low-detail model used further away.
  * Static parts are merged per material, so detail costs triangles but not draw calls.
  */
-const mat = (color: number, rough = 0.7, metal = 0.2) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
-export const M = {
-  yellow: mat(0xf0b400, 0.55),
-  yellowDark: mat(0xc58f00, 0.6),
-  dark: mat(0x2a2c30, 0.8),
-  steel: mat(0x6c7178, 0.5, 0.6),
-  chrome: mat(0xd6dade, 0.2, 0.95),
-  glass: new THREE.MeshStandardMaterial({ color: 0x1b2d3a, roughness: 0.15, metalness: 0.5 }),
-  rubber: mat(0x141414, 0.95, 0),
-  orange: mat(0xe0661a, 0.6),
-  white: mat(0xe8e8e4, 0.6),
-  blue: mat(0x2a5da8, 0.6),
-  red: mat(0xb3261e, 0.6),
-  lens: new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xfff0c8, emissiveIntensity: 0.6, roughness: 0.2 }),
-  amber: new THREE.MeshStandardMaterial({ color: 0xff9a1a, emissive: 0xff7a00, emissiveIntensity: 0.5, roughness: 0.3 }),
-  tail: new THREE.MeshStandardMaterial({ color: 0xa01010, emissive: 0x600000, emissiveIntensity: 0.4, roughness: 0.3 }),
-  load: new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.95 }),
-};
+export { M };
 
 const shadow = (m: THREE.Object3D) => {
   m.traverse((o) => {
@@ -57,10 +42,11 @@ function cabin(k: Kit, w: number, h: number, l: number, body: THREE.Material, ox
   const gy = oy + lower + gh / 2;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.08, gh, 0.08, M.dark, ox + sx * (w / 2 - 0.04), gy, oz + sz * (l / 2 - 0.04));
   k.box(0.08, gh, 0.06, M.dark, ox - w / 2 + 0.04, gy, oz + l * 0.05); // door post
-  // Glazing, front pane raked slightly.
-  k.box(w - 0.12, gh, 0.03, M.glass, ox, gy, oz + l / 2 - 0.03, -0.06);
-  k.box(w - 0.12, gh, 0.03, M.glass, ox, gy, oz - l / 2 + 0.03);
-  for (const sx of [-1, 1]) k.box(0.03, gh, l - 0.12, M.glass, ox + sx * (w / 2 - 0.02), gy, oz);
+  // Glazing, front pane raked slightly. Close-up cabs use clear glass so the interior shows.
+  const glass = k.ultra ? M.glassClear : M.glass;
+  k.box(w - 0.12, gh, 0.03, glass, ox, gy, oz + l / 2 - 0.03, -0.06);
+  k.box(w - 0.12, gh, 0.03, glass, ox, gy, oz - l / 2 + 0.03);
+  for (const sx of [-1, 1]) k.box(0.03, gh, l - 0.12, glass, ox + sx * (w / 2 - 0.02), gy, oz);
   k.box(w - 0.1, 0.05, 0.05, M.dark, ox, oy + lower + 0.02, oz + l / 2 - 0.03);
   // Roof with overhang and visor.
   k.rbox(w * 1.1, 0.14, l * 1.1, body, ox, oy + h, oz, 0.05);
@@ -76,18 +62,90 @@ function cabin(k: Kit, w: number, h: number, l: number, body: THREE.Material, ox
   }
   k.box(0.02, 0.02, w * 0.4, M.dark, ox + 0.05, oy + lower + gh * 0.3, oz + l / 2 + 0.01, 0, Math.PI / 2, 0.5);
   k.box(0.03, 0.03, 0.15, M.steel, ox - w / 2 - 0.02, oy + lower * 0.85, oz - l * 0.1);
-  k.box(0.35, 0.04, 0.22, M.dark, ox - w / 2 - 0.1, oy + 0.05, oz);
+  if (k.ultra) {
+    D.treadStep(k, ox - w / 2 - 0.1, oy + 0.05, oz, 0.35, 0.22);
+    D.cabinDetail(k, w, h, l, body, ox, oy, oz);
+  } else k.box(0.35, 0.04, 0.22, M.dark, ox - w / 2 - 0.1, oy + 0.05, oz);
+}
+
+/**
+ * Close-up tyre and rim: rounded carcass, chevron lugs with shoulder blocks and a centre rib,
+ * sidewall ribs, a multi-piece rim with flange, lock ring, wheel nuts, hub cap and valve stem.
+ */
+function wheelUltra(k: Kit, r: number, w: number): void {
+  const hw = w / 2;
+  const prof: [number, number][] = [];
+  const n0 = 14;
+  for (let i = 0; i <= n0; i++) {
+    // Rounded carcass: bead to shoulder to tread and back, as a superellipse.
+    const t = -Math.PI / 2 + (i / n0) * Math.PI;
+    const c = Math.cos(t);
+    const sn = Math.sin(t);
+    const rr = r * 0.62 + (r * 0.38) * Math.pow(Math.abs(c), 0.35);
+    prof.push([rr, Math.sign(sn) * Math.pow(Math.abs(sn), 0.5) * hw]);
+  }
+  k.lathe(prof, M.rubber, 28, "x");
+  const n = Math.max(16, Math.round((Math.PI * 2 * r) / 0.3));
+  const lugH = Math.max(0.03, r * 0.05);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const s = i % 2 === 0 ? 1 : -1;
+    // Angled bar running from the shoulder toward the centre line.
+    const bar = new THREE.BoxGeometry(w * 0.46, lugH, Math.min(0.17, r * 0.13), 2, 1, 1);
+    bar.rotateY(s * 0.45);
+    bar.translate(s * w * 0.22, r + lugH * 0.35, 0);
+    bar.rotateX(a);
+    k.add(bar, M.rubber);
+    // Shoulder block wrapping onto the sidewall.
+    const sh = new THREE.BoxGeometry(lugH * 1.8, r * 0.16, Math.min(0.2, r * 0.15));
+    sh.translate(s * (hw * 0.92), r * 0.9, 0);
+    sh.rotateX(a);
+    k.add(sh, M.rubber);
+  }
+  // Centre rib and sidewall ribs.
+  k.add(new THREE.TorusGeometry(r + lugH * 0.1, lugH * 0.6, 6, n * 2).rotateY(Math.PI / 2), M.rubber);
+  for (const sd of [-1, 1]) {
+    k.add(new THREE.TorusGeometry(r * 0.8, 0.012, 4, 48).rotateY(Math.PI / 2), M.rubber, sd * hw * 0.88, 0, 0);
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      k.box(0.012, r * 0.06, 0.02, M.rubber, sd * hw * 0.9, Math.cos(a) * r * 0.72, Math.sin(a) * r * 0.72, a);
+    }
+  }
+  // Rim: barrel, flanges, lock ring, disc with lightening holes, nuts, hub, valve.
+  k.cyl(r * 0.6, r * 0.6, w * 0.92, M.steel, 0, 0, 0, "x", 24, true);
+  for (const sd of [-1, 1]) {
+    k.add(new THREE.TorusGeometry(r * 0.61, 0.025, 6, 40).rotateY(Math.PI / 2), M.steel, sd * hw * 0.82, 0, 0);
+    k.add(new THREE.TorusGeometry(r * 0.585, 0.015, 4, 40).rotateY(Math.PI / 2), M.dark, sd * hw * 0.7, 0, 0);
+    k.cyl(r * 0.58, r * 0.58, 0.03, M.yellowDark, sd * hw * 0.55, 0, 0, "x", 24);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      k.cyl(r * 0.07, r * 0.07, 0.035, M.dark, sd * hw * 0.55, Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, "x", 10);
+    }
+    k.cyl(r * 0.26, r * 0.3, 0.12, M.steel, sd * hw * 0.62, 0, 0, "x", 18);
+    k.cyl(r * 0.16, r * 0.2, 0.08, M.dark, sd * hw * 0.72, 0, 0, "x", 14);
+    const nn = r > 1 ? 16 : r > 0.75 ? 10 : 8;
+    for (let b = 0; b < nn; b++) {
+      const a = (b / nn) * Math.PI * 2;
+      k.bolt(sd * (hw * 0.62 + 0.065), Math.cos(a) * r * 0.24, Math.sin(a) * r * 0.24, "x", Math.max(0.018, r * 0.025), M.steel);
+    }
+    for (let b = 0; b < 6; b++) {
+      const a = (b / 6) * Math.PI * 2 + 0.5;
+      k.bolt(sd * (hw * 0.72 + 0.045), Math.cos(a) * r * 0.11, Math.sin(a) * r * 0.11, "x", Math.max(0.012, r * 0.015), M.chrome);
+    }
+  }
+  k.cyl(0.012, 0.012, 0.08, M.chrome, hw * 0.6, r * 0.5, 0, "x", 6);
 }
 
 const wheelCache = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material }[]>();
 /** Tyre with sidewall bulge, chevron tread lugs and a bolted rim. Spins about x. */
-function wheel(r: number, w: number, hi: boolean): THREE.Group {
-  const key = `${r}|${w}|${hi}`;
+function wheel(r: number, w: number, lod: Lod): THREE.Group {
+  const key = `${r}|${w}|${lod}`;
   let parts = wheelCache.get(key);
   if (!parts) {
-    const k = new Kit(hi);
+    const k = new Kit(lod);
     const hw = w / 2;
-    if (hi) {
+    if (lod > 1) wheelUltra(k, r, w);
+    else if (lod > 0) {
       k.lathe(
         [[r * 0.6, -hw * 0.9], [r * 0.82, -hw], [r * 0.95, -hw * 0.94], [r, -hw * 0.72], [r, hw * 0.72], [r * 0.95, hw * 0.94], [r * 0.82, hw], [r * 0.6, hw * 0.9]],
         M.rubber, 18, "x",
@@ -140,6 +198,7 @@ function track(k: Kit, len: number, w: number, h: number, x: number): void {
     return;
   }
   k.rbox(w * 0.5, h * 0.55, len - h * 0.7, M.dark, x, R, 0, 0.06);
+  if (k.ultra) trackUltra(k, len, w, h, x);
   k.cyl(R * 0.82, R * 0.82, w * 0.42, M.steel, x, R, a, "x", 22);
   k.cyl(R * 0.55, R * 0.55, w * 0.62, M.dark, x, R, a, "x", 16);
   k.cyl(R * 0.78, R * 0.78, w * 0.4, M.steel, x, R, -a, "x", 22);
@@ -178,12 +237,73 @@ function track(k: Kit, len: number, w: number, h: number, x: number): void {
     shoe.translate(0, 0.035, 0);
     const grouser = new THREE.BoxGeometry(w * 0.96, 0.06, 0.05);
     grouser.translate(0, 0.1, -step * 0.2);
-    for (const g of [shoe, grouser]) {
+    const geos: THREE.BufferGeometry[] = [shoe, grouser];
+    if (k.ultra) {
+      // Second grouser, four shoe bolts, a pair of chain links and the link pin.
+      const g2 = new THREE.BoxGeometry(w * 0.96, 0.035, 0.035);
+      g2.translate(0, 0.085, step * 0.25);
+      geos.push(g2);
+      for (const bx of [-0.2, 0.2]) for (const bz of [-0.18, 0.18]) {
+        const b = new THREE.CylinderGeometry(0.02, 0.02, 0.025, 6);
+        b.translate(bx * w * 1.6, 0.075, bz * step);
+        geos.push(b);
+      }
+      for (const lx of [-0.17, 0.17]) {
+        const link = new THREE.BoxGeometry(0.06, 0.09, step * 0.95);
+        link.translate(lx * w * 1.6, -0.045, 0);
+        geos.push(link);
+      }
+      const pin = new THREE.CylinderGeometry(0.03, 0.03, w * 0.62, 8);
+      pin.rotateZ(Math.PI / 2);
+      pin.translate(0, -0.045, step * 0.47);
+      geos.push(pin);
+    }
+    for (const g of geos) {
       g.rotateX(ang);
       g.translate(x, py, pz);
-      k.add(g, M.rubber);
+      k.add(g, g === shoe || g === grouser || geos.indexOf(g) === 2 ? M.rubber : M.dark);
     }
   }
+}
+
+/** Close-up undercarriage: sprocket teeth, segment bolts, roller flanges, guards, recoil spring. */
+function trackUltra(k: Kit, len: number, w: number, h: number, x: number): void {
+  const R = h / 2;
+  const a = len / 2 - R;
+  const side = Math.sign(x) || 1;
+  // Sprocket: toothed segments bolted to a hub (rear, -z), plus final drive housing.
+  for (let i = 0; i < 18; i++) {
+    const an = (i / 18) * Math.PI * 2;
+    const t = new THREE.ConeGeometry(0.06, 0.12, 4);
+    t.rotateX(an + Math.PI / 2);
+    k.add(t, M.steel, x, R + Math.cos(an) * R * 0.82, -a + Math.sin(an) * R * 0.82);
+  }
+  for (let i = 0; i < 12; i++) {
+    const an = (i / 12) * Math.PI * 2;
+    k.bolt(x + side * w * 0.33, R + Math.cos(an) * R * 0.45, -a + Math.sin(an) * R * 0.45, "x", 0.025, M.steel);
+  }
+  k.cyl(R * 0.4, R * 0.48, w * 0.25, M.dark, x + side * w * 0.42, R, -a, "x", 24);
+  for (let i = 0; i < 8; i++) {
+    const an = (i / 8) * Math.PI * 2;
+    k.box(0.04, 0.05, R * 0.4, M.dark, x + side * w * 0.42, R + Math.cos(an) * R * 0.44, -a + Math.sin(an) * R * 0.44, an);
+  }
+  // Idler rim and recoil spring housing.
+  k.add(new THREE.TorusGeometry(R * 0.72, 0.03, 6, 32).rotateY(Math.PI / 2), M.steel, x - w * 0.12, R, a);
+  k.add(new THREE.TorusGeometry(R * 0.72, 0.03, 6, 32).rotateY(Math.PI / 2), M.steel, x + w * 0.12, R, a);
+  for (let i = 0; i < 9; i++) k.add(new THREE.TorusGeometry(0.09, 0.022, 6, 14).rotateY(0), M.yellowDark, x, R * 0.95, a * 0.55 - i * 0.07);
+  // Roller flanges and the rock guard with its bolts.
+  const nRoll = 6;
+  for (let i = 0; i < nRoll; i++) {
+    const z = -a * 0.78 + (i / (nRoll - 1)) * a * 1.56;
+    for (const s of [-1, 1]) k.cyl(R * 0.36, R * 0.36, 0.04, M.steel, x + s * w * 0.2, R * 0.38, z, "x", 18);
+    k.bolt(x + side * w * 0.3, R * 0.38, z, "x", 0.03, M.dark);
+  }
+  k.box(0.04, R * 0.5, a * 1.7, M.dark, x + side * w * 0.3, R * 0.55, 0);
+  k.bolts([x + side * w * 0.33, R * 0.72, -a * 0.8], [x + side * w * 0.33, R * 0.72, a * 0.8], 9, "x", 0.022, M.steel);
+  // Track frame top: weld seam, grease fitting for the adjuster, mud relief holes (dark plates).
+  D.seam(k, [x, R + h * 0.27, -a * 0.9], [x, R + h * 0.27, a * 0.9], M.dark, 0.025);
+  D.greasePoint(k, x + side * w * 0.26, R * 1.1, a * 0.4, "x");
+  for (let i = 0; i < 3; i++) k.box(0.02, R * 0.25, 0.25, M.rubber, x + side * w * 0.255, R * 1.05, -a * 0.5 + i * a * 0.5);
 }
 
 /** Bucket shell profile (z forward, y up) from back-top down to the cutting lip. */
@@ -222,6 +342,7 @@ function bucketShell(k: Kit, width: number, L: number, H: number, teeth: number)
     k.add(tip, M.dark, x, ly + 0.02, lz + 0.28);
   }
   for (const s of [-1, 1]) k.box(0.06, 0.4, 0.35, M.steel, s * 0.25, H + 0.12, 0.12 * L);
+  if (k.ultra) D.bucketDetail(k, width, L, H, teeth, lz, ly);
 }
 
 /** Load heap inside a bed or bucket: a domed slab. */
@@ -241,6 +362,10 @@ function heap(w: number, h: number, l: number, hi: boolean): THREE.BufferGeometr
 }
 
 function lampPair(k: Kit, x: number, y: number, z: number, size = 0.2, tail = false): void {
+  if (k.ultra) {
+    for (const s of [-1, 1]) D.lampCluster(k, s * x, y, z, size, tail ? -1 : 1, tail ? M.tail : M.lens);
+    return;
+  }
   for (const s of [-1, 1]) {
     k.rbox(size * 1.3, size, 0.1, M.dark, s * x, y, z, 0.03);
     k.box(size * 1.1, size * 0.8, 0.03, tail ? M.tail : M.lens, s * x, y, z + (tail ? -0.06 : 0.06));
@@ -251,10 +376,12 @@ function exhaust(k: Kit, x: number, y: number, z: number, h: number, r = 0.08): 
   k.cyl(r, r, h, M.dark, x, y + h / 2, z, "y", 12);
   k.cyl(r * 1.15, r * 1.15, 0.08, M.steel, x, y + h, z, "y", 12);
   if (k.hi) k.cyl(r * 1.5, r * 1.5, h * 0.35, M.steel, x, y + h * 0.3, z, "y", 12, true);
+  if (k.ultra) D.exhaustDetail(k, x, y, z, h, r);
 }
 
 function ladder(k: Kit, x: number, y0: number, y1: number, z0: number, z1: number, w = 0.45): void {
   if (!k.hi) return;
+  if (k.ultra) return D.ladderUltra(k, x, y0, y1, z0, z1, w);
   for (const s of [-1, 1]) k.tube([x + (s * w) / 2, y0, z0], [x + (s * w) / 2, y1, z1], 0.025, M.steel);
   const n = Math.max(3, Math.round((y1 - y0) / 0.3));
   for (let i = 1; i < n; i++) {
@@ -273,37 +400,65 @@ interface PartView {
 }
 export interface VehicleView {
   root: THREE.Group;
-  /** Update joints; `camDist` and `lodNear` pick high or low detail. */
-  update(v: Vehicle, dt: number, camDist?: number, lodNear?: number): void;
-  readonly triangles: { hi: number; lo: number };
+  /**
+   * Update joints. `camDist` picks the detail level: close-up within `ultraNear`, near within
+   * `lodNear`, distant beyond. `ultraNear` 0 turns close-up models off (low quality / phones).
+   */
+  update(v: Vehicle, dt: number, camDist?: number, lodNear?: number, ultraNear?: number): void;
+  /** Triangles per level; `ultra` stays 0 until the close-up model is first needed. */
+  readonly triangles: { ultra: number; hi: number; lo: number };
   readonly highDetail: boolean;
+  /** Level currently shown: 0 distant, 1 near, 2 close-up. */
+  readonly detail: Lod;
 }
-type Builder = (hi: boolean) => PartView;
+type Builder = (lod: Lod) => PartView;
 
-function lodView(build: Builder): VehicleView {
-  const hi = build(true);
-  const lo = build(false);
-  shadow(hi.root);
-  shadow(lo.root);
+/**
+ * Three detail levels per machine. The close-up model is several times heavier than the near
+ * one, so it is only built the first time the camera comes within `ultraNear` of a machine, and
+ * its geometry is shared by every machine of that type (see `withSharedGeometry`).
+ */
+function lodView(code: string, build: Builder): VehicleView {
+  const make = (lod: Lod) => {
+    const pv = withSharedGeometry(`${code}|${lod}`, () => build(lod));
+    shadow(pv.root);
+    return pv;
+  };
+  const levels: (PartView | null)[] = [make(0), make(1), null];
   const root = new THREE.Group();
-  root.add(hi.root, lo.root);
-  lo.root.visible = false;
-  let useHi = true;
-  const triangles = { hi: triangleCount(hi.root), lo: triangleCount(lo.root) };
+  root.add(levels[0]!.root, levels[1]!.root);
+  levels[0]!.root.visible = false;
+  let cur: Lod = 1;
+  const triangles = { ultra: 0, hi: triangleCount(levels[1]!.root), lo: triangleCount(levels[0]!.root) };
+  // Hysteresis band so a machine sitting on a threshold doesn't flicker between levels.
+  const pick = (d: number, near: number, ultra: number): Lod => {
+    const band = (lvl: Lod) => (cur >= lvl ? 1.1 : 0.9);
+    if (ultra > 0 && d < ultra * band(2)) return 2;
+    return d < near * band(1) ? 1 : 0;
+  };
   return {
     root,
     triangles,
     get highDetail() {
-      return useHi;
+      return cur > 0;
     },
-    update(v, dt, camDist = 0, lodNear = 60) {
-      const want = useHi ? camDist < lodNear * 1.1 : camDist < lodNear * 0.9;
-      if (want !== useHi) {
-        useHi = want;
-        hi.root.visible = want;
-        lo.root.visible = !want;
+    get detail() {
+      return cur;
+    },
+    update(v, dt, camDist = 0, lodNear = 60, ultraNear = 0) {
+      const want = pick(camDist, lodNear, ultraNear);
+      if (want !== cur) {
+        if (!levels[want]) {
+          const pv = make(want);
+          levels[want] = pv;
+          root.add(pv.root);
+          triangles.ultra = triangleCount(pv.root);
+        }
+        levels[cur]!.root.visible = false;
+        levels[want]!.root.visible = true;
+        cur = want;
       }
-      (useHi ? hi : lo).update(v, dt);
+      levels[cur]!.update(v, dt);
     },
   };
 }
@@ -321,8 +476,8 @@ function spinWheels(wheels: THREE.Group[], v: Vehicle, r: number, dt: number, st
     if (steerFront && w.userData.front) w.rotation.y = steerFront;
   }
 }
-function makeWheel(r: number, w: number, hi: boolean, x: number, y: number, z: number, front: boolean): THREE.Group {
-  const g = wheel(r, w, hi);
+function makeWheel(r: number, w: number, lod: Lod, x: number, y: number, z: number, front: boolean): THREE.Group {
+  const g = wheel(r, w, lod);
   g.position.set(x, y, z);
   g.userData.front = front;
   g.userData.r = r;
@@ -339,10 +494,11 @@ function updateRams(root: THREE.Object3D, rams: Ram[]): void {
 // Machines
 // ---------------------------------------------------------------------------------------------
 
-const buildExcavator: Builder = (hi) => {
+const buildExcavator: Builder = (lod) => {
+  const hi = lod > 0;
   const root = new THREE.Group();
   const dims = EX_DIMS;
-  const base = new Kit(hi);
+  const base = new Kit(lod);
   track(base, 4.6, 0.95, 1.0, -1.25);
   track(base, 4.6, 0.95, 1.0, 1.25);
   base.rbox(2.2, 0.5, 2.8, M.dark, 0, 0.85, 0, 0.1);
@@ -354,7 +510,7 @@ const buildExcavator: Builder = (hi) => {
 
   const house = new THREE.Group();
   house.position.y = 1.15;
-  const hk = new Kit(hi);
+  const hk = new Kit(lod);
   if (hi) {
     hk.rbox(2.9, 0.25, 4.3, M.yellowDark, 0, 0.12, -0.3, 0.06);
     hk.rbox(2.9, 0.85, 2.2, M.yellow, 0, 0.67, -1.1, 0.14);
@@ -378,7 +534,7 @@ const buildExcavator: Builder = (hi) => {
 
   const boom = new THREE.Group();
   boom.position.set(0, dims.h - 1.15, dims.fwd);
-  const bk = new Kit(hi);
+  const bk = new Kit(lod);
   const knee: [number, number, number] = [0, 0.75, dims.Lb * 0.48];
   if (hi) {
     bk.beam([0, 0, 0], knee, 0.6, 0.8, M.yellow);
@@ -397,7 +553,7 @@ const buildExcavator: Builder = (hi) => {
 
   const stick = new THREE.Group();
   stick.position.z = dims.Lb;
-  const sk = new Kit(hi);
+  const sk = new Kit(lod);
   if (hi) {
     sk.rbox(0.48, 0.56, dims.Ls + 0.2, M.yellowDark, 0, 0, dims.Ls / 2, 0.08);
     sk.beam([0, 0.6, -0.8], [0, 0.05, 0.4], 0.44, 0.45, M.yellowDark);
@@ -410,7 +566,7 @@ const buildExcavator: Builder = (hi) => {
 
   const bucket = new THREE.Group();
   bucket.position.z = dims.Ls;
-  const kk = new Kit(hi);
+  const kk = new Kit(lod);
   bucketShell(kk, 1.7, dims.Lk, 0.95, 5);
   kk.into(bucket);
   const loadMesh = new THREE.Mesh(new THREE.SphereGeometry(0.75, hi ? 18 : 8, hi ? 12 : 6), M.load);
@@ -423,9 +579,9 @@ const buildExcavator: Builder = (hi) => {
 
   const rams: Ram[] = [];
   if (hi) {
-    for (const s of [-1, 1]) rams.push(new Ram(house, anchor(house, s * 0.4, 0.3, 1.75), anchor(boom, s * 0.34, -0.2, dims.Lb * 0.38), 0.13, 1.45, M.yellow, M.chrome, true));
-    rams.push(new Ram(boom, anchor(boom, 0, knee[1] + 0.55, dims.Lb * 0.42), anchor(stick, 0, 0.6, -0.8), 0.12, 2.3, M.yellow, M.chrome, true));
-    rams.push(new Ram(stick, anchor(stick, 0, 0.4, 0.45), anchor(bucket, 0, 1.05, 0.12 * dims.Lk), 0.1, 1.7, M.yellow, M.chrome, true));
+    for (const s of [-1, 1]) rams.push(new Ram(house, anchor(house, s * 0.4, 0.3, 1.75), anchor(boom, s * 0.34, -0.2, dims.Lb * 0.38), 0.13, 1.45, M.yellow, M.chrome, lod, M.rubber));
+    rams.push(new Ram(boom, anchor(boom, 0, knee[1] + 0.55, dims.Lb * 0.42), anchor(stick, 0, 0.6, -0.8), 0.12, 2.3, M.yellow, M.chrome, lod, M.rubber));
+    rams.push(new Ram(stick, anchor(stick, 0, 0.4, 0.45), anchor(bucket, 0, 1.05, 0.12 * dims.Lk), 0.1, 1.7, M.yellow, M.chrome, lod, M.rubber));
   }
   return {
     root,
@@ -466,23 +622,24 @@ function haulerUpdate(root: THREE.Group, wheels: THREE.Group[], wr: number, bed:
  * a big black radiator grille, a diagonal stairway across the front, deck rails, rear duals and
  * a ribbed body with a full canopy over the cab.
  */
-function buildRigidHauler(hi: boolean): PartView {
+function buildRigidHauler(lod: Lod): PartView {
+  const hi = lod > 0;
   const W = 3.7;
   const L = 7.8;
   const wr = 1.2;
   const ww = 0.9;
   const body = M.yellow;
   const root = new THREE.Group();
-  const k = new Kit(hi);
+  const k = new Kit(lod);
   const wheels: THREE.Group[] = [];
   const fz = L * 0.34;
   const rz = -L * 0.3;
   for (const sd of [-1, 1]) {
-    const f = makeWheel(wr, ww, hi, sd * (W / 2 - 0.15), wr, fz, true);
+    const f = makeWheel(wr, ww, lod, sd * (W / 2 - 0.15), wr, fz, true);
     wheels.push(f);
     root.add(f);
     for (const x of [sd * (W / 2 - 0.15), sd * (W / 2 - 0.15 - ww - 0.05)]) {
-      const w = makeWheel(wr, ww, hi, x, wr, rz, false);
+      const w = makeWheel(wr, ww, lod, x, wr, rz, false);
       wheels.push(w);
       root.add(w);
     }
@@ -550,7 +707,7 @@ function buildRigidHauler(hi: boolean): PartView {
   const bw = W * 1.0;
   const bed = new THREE.Group();
   bed.position.set(0, wr + 1.1, -L * 0.48);
-  const bk = new Kit(hi);
+  const bk = new Kit(lod);
   const canopyLen = front - (bed.position.z + bedLen) + 0.15;
   const cy = bedH + 0.75;
   if (hi) {
@@ -586,7 +743,7 @@ function buildRigidHauler(hi: boolean): PartView {
   bed.add(bedFill);
   root.add(bed);
   const rams: Ram[] = [];
-  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.75, wr - 0.25, 0.4), anchor(bed, s * 0.75, -0.05, bedLen * 0.5), 0.17, 1.3, M.dark, M.chrome, true));
+  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.75, wr - 0.25, 0.4), anchor(bed, s * 0.75, -0.05, bedLen * 0.5), 0.17, 1.3, M.dark, M.chrome, lod, M.rubber));
   return { root, update: haulerUpdate(root, wheels, wr, bed, bedFill, fillMat, bedH, rams, true, null) };
 }
 
@@ -594,7 +751,8 @@ function buildRigidHauler(hi: boolean): PartView {
  * DT-20: articulated dump truck. Tractor with a sloping hood and centred cab that steers about a
  * hitch, a rear frame on a tandem bogie, and a high-sided body with side hoist rams.
  */
-function buildArticulatedHauler(hi: boolean): PartView {
+function buildArticulatedHauler(lod: Lod): PartView {
+  const hi = lod > 0;
   const W = 2.7;
   const wr = 0.78;
   const ww = 0.62;
@@ -611,9 +769,9 @@ function buildArticulatedHauler(hi: boolean): PartView {
   const fInner = new THREE.Group();
   fInner.position.z = -hitchZ;
   front.add(fInner);
-  const k = new Kit(hi);
+  const k = new Kit(lod);
   for (const sd of [-1, 1]) {
-    const w = makeWheel(wr, ww, hi, sd * wx, wr, frontAxle, false);
+    const w = makeWheel(wr, ww, lod, sd * wx, wr, frontAxle, false);
     wheels.push(w);
     fInner.add(w);
   }
@@ -651,10 +809,10 @@ function buildArticulatedHauler(hi: boolean): PartView {
   k.into(fInner);
 
   // Rear unit on a tandem bogie.
-  const rk = new Kit(hi);
+  const rk = new Kit(lod);
   const ax: number[] = [-1.05, -2.75];
   for (const z of ax) for (const sd of [-1, 1]) {
-    const w = makeWheel(wr, ww, hi, sd * wx, wr, z, false);
+    const w = makeWheel(wr, ww, lod, sd * wx, wr, z, false);
     wheels.push(w);
     root.add(w);
   }
@@ -676,7 +834,7 @@ function buildArticulatedHauler(hi: boolean): PartView {
   const bw = W + 0.1;
   const bed = new THREE.Group();
   bed.position.set(0, wr + 0.72, -3.45);
-  const bk = new Kit(hi);
+  const bk = new Kit(lod);
   if (hi) {
     bk.beam([0, 0.1, bedLen], [0, 0.1, 1.1], bw - 0.4, 0.12, body);
     bk.beam([0, 0.1, 1.1], [0, 0.45, 0], bw - 0.4, 0.12, body);
@@ -705,13 +863,14 @@ function buildArticulatedHauler(hi: boolean): PartView {
   bed.add(bedFill);
   root.add(bed);
   const rams: Ram[] = [];
-  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.75, wr + 0.2, 0.2), anchor(bed, s * (bw / 2 + 0.1), 0.6, bedLen * 0.5), 0.1, 1.2, M.dark, M.chrome, true));
+  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.75, wr + 0.2, 0.2), anchor(bed, s * (bw / 2 + 0.1), 0.6, bedLen * 0.5), 0.1, 1.2, M.dark, M.chrome, lod, M.rubber));
   return { root, update: haulerUpdate(root, wheels, wr, bed, bedFill, fillMat, bedH, rams, false, front) };
 }
 
-const buildDozer: Builder = (hi) => {
+const buildDozer: Builder = (lod) => {
+  const hi = lod > 0;
   const root = new THREE.Group();
-  const k = new Kit(hi);
+  const k = new Kit(lod);
   for (const s of [-1, 1]) track(k, 4.0, 0.8, 0.95, s * 1.3);
   if (hi) {
     k.rbox(2.4, 0.6, 3.0, M.yellow, 0, 1.0, -0.2, 0.1);
@@ -738,7 +897,7 @@ const buildDozer: Builder = (hi) => {
   k.into(root);
   const arm = new THREE.Group();
   arm.position.set(0, 0.75, 0.8);
-  const ak = new Kit(hi);
+  const ak = new Kit(lod);
   for (const s of [-1, 1]) {
     if (hi) {
       ak.rbox(0.22, 0.32, 2.7, M.yellowDark, s * 1.5, 0, 1.2, 0.05);
@@ -749,7 +908,7 @@ const buildDozer: Builder = (hi) => {
   const blade = new THREE.Group();
   blade.position.z = 2.6;
   const bw = DOZER_BLADE.halfWidth * 2;
-  const bk = new Kit(hi);
+  const bk = new Kit(lod);
   if (hi) {
     // Curved moldboard from segments plus end bits, top rail and back bracing.
     const segs = 8;
@@ -774,7 +933,7 @@ const buildDozer: Builder = (hi) => {
   arm.add(blade);
   root.add(arm);
   const rams: Ram[] = [];
-  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.85, 1.9, 1.55), anchor(blade, s * 0.85, 0.85, -0.2), 0.1, 0.9, M.yellow, M.chrome, true));
+  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.85, 1.9, 1.55), anchor(blade, s * 0.85, 0.85, -0.2), 0.1, 0.9, M.yellow, M.chrome, lod, M.rubber));
   return {
     root,
     update(v) {
@@ -788,14 +947,15 @@ const buildDozer: Builder = (hi) => {
   };
 };
 
-function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
+function loaderRig(kind: "WL" | "SS" | "BH", lod: Lod): PartView {
+  const hi = lod > 0;
   const root = new THREE.Group();
   const s = kind === "WL" ? 1 : kind === "SS" ? 0.6 : 0.7;
   const wheels: THREE.Group[] = [];
   const wr = 0.8 * s + 0.1;
   const L = kind === "WL" ? 5.4 : kind === "SS" ? 2.6 : 4.2;
   const W = kind === "WL" ? 2.9 : kind === "SS" ? 1.7 : 2.3;
-  const k = new Kit(hi);
+  const k = new Kit(lod);
   const bodyH = 0.8 * s;
   if (hi) {
     k.rbox(W * 0.62, bodyH, L * 0.8, M.yellow, 0, wr + 0.4, 0, 0.1);
@@ -818,7 +978,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
   const pos: number[] = [L * 0.3, -L * 0.3];
   for (const z of pos) {
     for (const sd of [-1, 1]) {
-      const w = makeWheel(wr, 0.55 * s + 0.15, hi, sd * (W / 2 - 0.1), wr, z, false);
+      const w = makeWheel(wr, 0.55 * s + 0.15, lod, sd * (W / 2 - 0.1), wr, z, false);
       wheels.push(w);
       root.add(w);
       if (hi) k.rbox(0.62 * s + 0.2, 0.08, wr * 1.6, M.yellowDark, sd * (W / 2 - 0.1), wr * 2 + 0.06, z, 0.03);
@@ -831,7 +991,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
   k.into(root);
   const arm = new THREE.Group();
   arm.position.set(0, pivotY, L * 0.12);
-  const ak = new Kit(hi);
+  const ak = new Kit(lod);
   for (const sd of [-1, 1]) {
     if (hi) {
       ak.beam([sd * W * 0.32, 0, 0], [sd * W * 0.32, 0.22, armLen * 0.55], 0.2, 0.34, M.yellowDark);
@@ -846,7 +1006,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
   bucket.position.z = armLen;
   const bw = W * 1.05;
   const bkt = new THREE.Group();
-  const bk = new Kit(hi);
+  const bk = new Kit(lod);
   if (hi) {
     // Loader bucket: same shell as the excavator, rotated so the lip points forward-down.
     bucketShell(bk, bw, 1.5 * s + 0.5, 0.9 * s + 0.3, kind === "WL" ? 7 : 5);
@@ -859,7 +1019,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
     bk.into(bkt);
   }
   const forks = new THREE.Group();
-  const fk = new Kit(hi);
+  const fk = new Kit(lod);
   for (const fx of [-0.4, 0.4]) {
     fk.box(0.15, 0.08, 1.8, M.steel, fx, -0.1, 0.9);
     fk.box(0.15, 0.8, 0.08, M.steel, fx, 0.25, 0.04);
@@ -876,8 +1036,8 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
   root.add(arm);
   const rams: Ram[] = [];
   if (hi) {
-    for (const sd of [-1, 1]) rams.push(new Ram(root, anchor(root, sd * W * 0.22, wr + 0.35, L * 0.22), anchor(arm, sd * W * 0.22, -0.1, armLen * 0.45), 0.08 + 0.04 * s, 0.7 * s + 0.2, M.yellow, M.chrome, true));
-    rams.push(new Ram(arm, anchor(arm, 0, 0.5, armLen * 0.3), anchor(bucket, 0, 0.75 * s + 0.2, 0.0), 0.07 + 0.03 * s, 0.6 * s + 0.2, M.yellow, M.chrome, true));
+    for (const sd of [-1, 1]) rams.push(new Ram(root, anchor(root, sd * W * 0.22, wr + 0.35, L * 0.22), anchor(arm, sd * W * 0.22, -0.1, armLen * 0.45), 0.08 + 0.04 * s, 0.7 * s + 0.2, M.yellow, M.chrome, lod, M.rubber));
+    rams.push(new Ram(arm, anchor(arm, 0, 0.5, armLen * 0.3), anchor(bucket, 0, 0.75 * s + 0.2, 0.0), 0.07 + 0.03 * s, 0.6 * s + 0.2, M.yellow, M.chrome, lod, M.rubber));
   }
   // Backhoe rear arm
   let rear: THREE.Group | null = null;
@@ -890,7 +1050,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
     rear.position.set(0, BH_DIMS.h, -L * 0.5);
     rear.rotation.y = Math.PI;
     const D = BH_DIMS;
-    const sk = new Kit(hi);
+    const sk = new Kit(lod);
     if (hi) {
       sk.rbox(0.6, 0.5, 0.5, M.yellowDark, 0, -0.1, 0.05, 0.08);
       sk.cyl(0.2, 0.2, 0.6, M.steel, 0, -0.1, 0.05, "y", 14);
@@ -898,7 +1058,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
     sk.into(rear);
     // Stabilisers either side of the swing frame.
     if (hi) {
-      const st = new Kit(true);
+      const st = new Kit(lod);
       for (const sd of [-1, 1]) {
         st.beam([sd * 0.9, BH_DIMS.h - 0.2, -L * 0.47], [sd * 1.35, 0.25, -L * 0.52], 0.18, 0.22, M.yellowDark);
         st.rbox(0.45, 0.08, 0.45, M.dark, sd * 1.4, 0.18, -L * 0.52, 0.03);
@@ -906,7 +1066,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
       st.into(root);
     }
     rBoom = new THREE.Group();
-    const rb = new Kit(hi);
+    const rb = new Kit(lod);
     if (hi) {
       const kn: [number, number, number] = [0, 0.5, D.Lb * 0.45];
       rb.beam([0, 0, 0], kn, 0.34, 0.42, M.yellow);
@@ -916,7 +1076,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
     rb.into(rBoom);
     rStick = new THREE.Group();
     rStick.position.z = D.Lb;
-    const rs = new Kit(hi);
+    const rs = new Kit(lod);
     if (hi) {
       rs.rbox(0.28, 0.32, D.Ls + 0.1, M.yellowDark, 0, 0, D.Ls / 2, 0.05);
       rs.beam([0, 0.4, -0.45], [0, 0.0, 0.2], 0.26, 0.26, M.yellowDark);
@@ -924,7 +1084,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
     rs.into(rStick);
     rBucket = new THREE.Group();
     rBucket.position.z = D.Ls;
-    const rk = new Kit(hi);
+    const rk = new Kit(lod);
     if (hi) bucketShell(rk, 0.8, D.Lk, 0.5, 4);
     else {
       rk.box(0.8, 0.1, D.Lk, M.steel, 0, 0, D.Lk / 2);
@@ -939,9 +1099,9 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
     rear.add(rBoom);
     root.add(rear);
     if (hi) {
-      rams.push(new Ram(rear, anchor(rear, 0, -0.25, 0.25), anchor(rBoom, 0, -0.18, D.Lb * 0.35), 0.07, 0.9, M.yellow, M.chrome, true));
-      rams.push(new Ram(rBoom, anchor(rBoom, 0, 0.75, D.Lb * 0.45), anchor(rStick, 0, 0.4, -0.45), 0.065, 1.2, M.yellow, M.chrome, true));
-      rams.push(new Ram(rStick, anchor(rStick, 0, 0.28, 0.3), anchor(rBucket, 0, 0.6, 0.1), 0.055, 1.0, M.yellow, M.chrome, true));
+      rams.push(new Ram(rear, anchor(rear, 0, -0.25, 0.25), anchor(rBoom, 0, -0.18, D.Lb * 0.35), 0.07, 0.9, M.yellow, M.chrome, lod, M.rubber));
+      rams.push(new Ram(rBoom, anchor(rBoom, 0, 0.75, D.Lb * 0.45), anchor(rStick, 0, 0.4, -0.45), 0.065, 1.2, M.yellow, M.chrome, lod, M.rubber));
+      rams.push(new Ram(rStick, anchor(rStick, 0, 0.28, 0.3), anchor(rBucket, 0, 0.6, 0.1), 0.055, 1.0, M.yellow, M.chrome, lod, M.rubber));
     }
   }
   const armH = kind === "WL" ? 4.4 : 3.0;
@@ -971,11 +1131,12 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
   };
 }
 
-const buildGrader: Builder = (hi) => {
+const buildGrader: Builder = (lod) => {
+  const hi = lod > 0;
   const root = new THREE.Group();
   const wheels: THREE.Group[] = [];
   const wr = 0.85;
-  const k = new Kit(hi);
+  const k = new Kit(lod);
   if (hi) {
     // Arched front frame running forward from the cab to the front axle.
     k.beam([0, 1.55, -1.2], [0, 1.75, 1.2], 0.9, 0.55, M.yellow);
@@ -998,14 +1159,14 @@ const buildGrader: Builder = (hi) => {
   cabin(k, 2.0, 1.8, 2.2, M.yellow, 0, 1.8, -2.4);
   k.into(root);
   for (const z of [-3.35, -1.45, 2.7]) for (const s of [-1, 1]) {
-    const w = makeWheel(wr, 0.7, hi, s * 1.35, wr, z, z > 0);
+    const w = makeWheel(wr, 0.7, lod, s * 1.35, wr, z, z > 0);
     wheels.push(w);
     root.add(w);
   }
   const draw = new THREE.Group();
   // Moldboard between the axles, where the simulation cuts (GRADER_BLADE.forward).
   draw.position.set(0, 1.2, GRADER_BLADE.forward - 1.3);
-  const dk = new Kit(hi);
+  const dk = new Kit(lod);
   if (hi) {
     dk.beam([0, 0.3, 3.6], [0, 0, 1.3], 0.25, 0.25, M.steel);
     for (const s of [-1, 1]) dk.beam([0, 0.3, 3.6], [s * 0.9, -0.05, 1.1], 0.16, 0.2, M.steel);
@@ -1014,7 +1175,7 @@ const buildGrader: Builder = (hi) => {
   dk.into(draw);
   const board = new THREE.Group();
   board.position.set(0, 0, 1.3);
-  const bk = new Kit(hi);
+  const bk = new Kit(lod);
   if (hi) {
     const segs = 6;
     for (let i = 0; i < segs; i++) {
@@ -1034,7 +1195,7 @@ const buildGrader: Builder = (hi) => {
   draw.add(board);
   root.add(draw);
   const rams: Ram[] = [];
-  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.45, 2.1, 0.6), anchor(draw, s * 0.9, 0.0, 1.1), 0.07, 0.8, M.yellow, M.chrome, true));
+  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.45, 2.1, 0.6), anchor(draw, s * 0.9, 0.0, 1.1), 0.07, 0.8, M.yellow, M.chrome, lod, M.rubber));
   return {
     root,
     update(v, dt) {
@@ -1048,11 +1209,12 @@ const buildGrader: Builder = (hi) => {
   };
 };
 
-const buildTelehandler: Builder = (hi) => {
+const buildTelehandler: Builder = (lod) => {
+  const hi = lod > 0;
   const root = new THREE.Group();
   const wheels: THREE.Group[] = [];
   const wr = 0.75;
-  const k = new Kit(hi);
+  const k = new Kit(lod);
   if (hi) {
     k.rbox(1.5, 0.7, 4.2, M.yellow, 0, 1.0, 0, 0.1);
     k.rbox(0.8, 1.0, 2.6, M.yellow, -0.55, 1.4, -0.6, 0.12);
@@ -1071,13 +1233,13 @@ const buildTelehandler: Builder = (hi) => {
   cabin(k, 1.0, 1.6, 1.4, M.yellow, 0.6, 1.4, 0.3);
   k.into(root);
   for (const z of [1.3, -1.3]) for (const s of [-1, 1]) {
-    const w = makeWheel(wr, 0.6, hi, s * 1.1, wr, z, false);
+    const w = makeWheel(wr, 0.6, lod, s * 1.1, wr, z, false);
     wheels.push(w);
     root.add(w);
   }
   const boom = new THREE.Group();
   boom.position.set(-0.3, 1.9, -1.8);
-  const bk = new Kit(hi);
+  const bk = new Kit(lod);
   if (hi) {
     bk.rbox(0.7, 0.7, 4.0, M.yellow, 0, 0, 2.0, 0.08);
     bk.cyl(0.22, 0.22, 0.85, M.steel, 0, 0, 0, "x", 14);
@@ -1086,14 +1248,14 @@ const buildTelehandler: Builder = (hi) => {
   } else bk.box(0.7, 0.7, 4.0, M.yellow, 0, 0, 2.0);
   bk.into(boom);
   const inner = new THREE.Group();
-  const ik = new Kit(hi);
+  const ik = new Kit(lod);
   ik.rbox(0.58, 0.58, 4.2, M.yellowDark, 0, 0, 0, 0.06);
   ik.into(inner);
   inner.position.z = 2.1;
   boom.add(inner);
   const carriage = new THREE.Group();
   carriage.position.z = 4.2;
-  const ck = new Kit(hi);
+  const ck = new Kit(lod);
   ck.box(1.2, 0.08, 0.12, M.steel, 0, 0.45, 0);
   ck.box(1.2, 0.08, 0.12, M.steel, 0, -0.25, 0);
   if (hi) ck.slats(5, [-0.55, 0.1, 0], [0.55, 0.1, 0], [0.05, 0.7, 0.06], M.steel);
@@ -1106,7 +1268,7 @@ const buildTelehandler: Builder = (hi) => {
   boom.add(carriage);
   root.add(boom);
   const rams: Ram[] = [];
-  if (hi) rams.push(new Ram(root, anchor(root, -0.3, 1.0, -0.2), anchor(boom, 0, -0.3, 1.7), 0.1, 0.8, M.yellow, M.chrome, true));
+  if (hi) rams.push(new Ram(root, anchor(root, -0.3, 1.0, -0.2), anchor(boom, 0, -0.3, 1.7), 0.1, 0.8, M.yellow, M.chrome, lod, M.rubber));
   return {
     root,
     update(v, dt) {
@@ -1122,12 +1284,13 @@ const buildTelehandler: Builder = (hi) => {
   };
 };
 
-function buildServiceTruck(kind: "LT" | "MT", hi: boolean): PartView {
+function buildServiceTruck(kind: "LT" | "MT", lod: Lod): PartView {
+  const hi = lod > 0;
   const root = new THREE.Group();
   const wheels: THREE.Group[] = [];
   const wr = 0.7;
   const body = kind === "LT" ? M.orange : M.blue;
-  const k = new Kit(hi);
+  const k = new Kit(lod);
   if (hi) {
     for (const s of [-1, 1]) k.box(0.22, 0.32, 6.3, M.dark, s * 0.5, wr + 0.2, 0);
     k.rbox(1.6, 0.95, 1.3, body, 0, wr + 0.85, 2.85, 0.16);
@@ -1148,7 +1311,7 @@ function buildServiceTruck(kind: "LT" | "MT", hi: boolean): PartView {
   cabin(k, 2.2, 1.7, 1.5, body, 0, wr + 0.5, 1.6);
   for (const [z, front] of [[2.2, true], [-1.35, false], [-2.95, false]] as [number, boolean][]) {
     for (const s of [-1, 1]) {
-      const w = makeWheel(wr, 0.5, hi, s * 1.15, wr, z, front);
+      const w = makeWheel(wr, 0.5, lod, s * 1.15, wr, z, front);
       wheels.push(w);
       root.add(w);
     }
@@ -1170,7 +1333,7 @@ function buildServiceTruck(kind: "LT" | "MT", hi: boolean): PartView {
     k.rbox(1.9, 0.5, 0.8, M.dark, 0, wr + 0.6, -3.6, 0.06);
     hose = new THREE.Group();
     hose.position.set(0.9, wr + 0.9, -3.3);
-    const hk = new Kit(hi);
+    const hk = new Kit(lod);
     hk.cyl(0.06, 0.06, 2, M.dark, 0, 0, 0, "y", 8);
     if (hi) hk.cyl(0.09, 0.07, 0.25, M.steel, 0, -1.05, 0, "y", 8);
     hk.into(hose);
@@ -1193,13 +1356,13 @@ function buildServiceTruck(kind: "LT" | "MT", hi: boolean): PartView {
     } else k.box(2.2, 1.3, 3.2, M.white, 0, wr + 1.0, -1.6);
     crane = new THREE.Group();
     crane.position.set(0, wr + 1.8, -2.7);
-    const ck = new Kit(hi);
+    const ck = new Kit(lod);
     ck.cyl(0.3, 0.35, 0.6, M.steel, 0, 0.3, 0, "y", 16);
     if (hi) ck.rbox(0.45, 0.5, 0.5, M.yellow, 0, 0.55, 0, 0.05);
     ck.into(crane);
     cBoom = new THREE.Group();
     cBoom.position.y = 0.6;
-    const bk = new Kit(hi);
+    const bk = new Kit(lod);
     if (hi) {
       bk.rbox(0.3, 0.3, 2.0, M.yellow, 0, 0, -1.0, 0.04);
       bk.rbox(0.22, 0.22, 1.6, M.yellowDark, 0, 0, -2.6, 0.03);
@@ -1233,15 +1396,17 @@ const BUILDERS: Record<VehicleCode, Builder> = {
   "HT-60": buildRigidHauler,
   "DT-20": buildArticulatedHauler,
   "DZ-8": buildDozer,
-  "WL-980": (hi) => loaderRig("WL", hi),
-  "SS-75": (hi) => loaderRig("SS", hi),
-  "BH-420": (hi) => loaderRig("BH", hi),
+  "WL-980": (lod) => loaderRig("WL", lod),
+  "SS-75": (lod) => loaderRig("SS", lod),
+  "BH-420": (lod) => loaderRig("BH", lod),
   "MG-160": buildGrader,
   "TH-120": buildTelehandler,
-  "LT-500": (hi) => buildServiceTruck("LT", hi),
-  "MT-450": (hi) => buildServiceTruck("MT", hi),
+  "LT-500": (lod) => buildServiceTruck("LT", lod),
+  "MT-450": (lod) => buildServiceTruck("MT", lod),
 };
-export const buildVehicleView = (code: VehicleCode): VehicleView => lodView(BUILDERS[code]);
+export const buildVehicleView = (code: VehicleCode): VehicleView => lodView(code, BUILDERS[code]);
+/** Build one machine at a fixed detail level (tests and triangle budgets). */
+export const buildVehicleLevel = (code: VehicleCode, lod: Lod): THREE.Group => withSharedGeometry(`${code}|${lod}`, () => BUILDERS[code](lod)).root;
 
 /** Site worker in hi-vis gear. */
 export function buildPlayerFigure(): THREE.Group {

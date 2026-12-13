@@ -22,6 +22,8 @@ export interface Quality {
   viewDistance: number;
   /** Machines closer than this (m) use the high-detail model. */
   vehicleLod: number;
+  /** Close-up machine detail (bolts, hoses, cab interiors) within this distance; 0 = off. */
+  vehicleUltra: number;
   /** Terrain chunks closer than this (m) are drawn at `terrainSubdiv` x resolution. */
   terrainDetail: number;
   terrainSubdiv: number;
@@ -31,9 +33,9 @@ export interface Quality {
   propLod: number;
 }
 export const QUALITY: Record<Quality["name"], Quality> = {
-  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 35, terrainDetail: 50, terrainSubdiv: 2, treeLod: 35, propLod: 90 },
-  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, terrainDetail: 110, terrainSubdiv: 2, treeLod: 70, propLod: 180 },
-  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, terrainDetail: 220, terrainSubdiv: 2, treeLod: 140, propLod: 400 },
+  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 35, vehicleUltra: 0, terrainDetail: 50, terrainSubdiv: 2, treeLod: 35, propLod: 90 },
+  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, vehicleUltra: 22, terrainDetail: 110, terrainSubdiv: 2, treeLod: 70, propLod: 180 },
+  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, vehicleUltra: 45, terrainDetail: 220, terrainSubdiv: 2, treeLod: 140, propLod: 400 },
 };
 
 export type CameraMode = "third" | "first";
@@ -249,14 +251,16 @@ export class GameView {
   }
 
   /** Triangle counts for the stats overlay and tests. */
-  detailStats(): { terrain: number; vehicles: number; vehiclesHigh: number; scene: number } {
+  detailStats(): { terrain: number; vehicles: number; vehiclesHigh: number; vehiclesCloseUp: number; scene: number } {
     let vehicles = 0;
     let vehiclesHigh = 0;
+    let vehiclesCloseUp = 0;
     for (const v of this.vehicleViews.values()) {
-      vehicles += v.highDetail ? v.triangles.hi : v.triangles.lo;
+      vehicles += v.detail === 2 ? v.triangles.ultra : v.detail === 1 ? v.triangles.hi : v.triangles.lo;
       if (v.highDetail) vehiclesHigh++;
+      if (v.detail === 2) vehiclesCloseUp++;
     }
-    return { terrain: this.terrain.triangles, vehicles, vehiclesHigh, scene: triangleCount(this.scene) };
+    return { terrain: this.terrain.triangles, vehicles, vehiclesHigh, vehiclesCloseUp, scene: triangleCount(this.scene) };
   }
 
   private emit(kind: string, x: number, y: number, z: number, n: number, mat?: Mat): void {
@@ -359,7 +363,7 @@ export class GameView {
         this.addVehicleView(v);
         view = this.vehicleViews.get(v.id)!;
       }
-      view.update(v, dt, Math.hypot(v.x - cp.x, v.y - cp.y, v.z - cp.z), this.quality.vehicleLod);
+      view.update(v, dt, Math.hypot(v.x - cp.x, v.y - cp.y, v.z - cp.z), this.quality.vehicleLod, this.quality.vehicleUltra);
     }
     const p = w.player;
     this.player.position.set(p.x, p.y, p.z);
