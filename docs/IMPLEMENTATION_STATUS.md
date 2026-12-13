@@ -29,11 +29,11 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 
 | Machine | Drive | Implement |
 |---|---|---|
-| EX-350 excavator | ✅ | ✅ full dig/load, autonomous operator |
+| EX-350 excavator | ✅ | ✅ full dig/load (cuts the 1.9 m strip the teeth sweep), autonomous operator |
 | HT-60 haul truck | ✅ | ✅ bed, loading, dumping, autonomous hauling, refuelling at shop |
-| DZ-8 bulldozer | ✅ | ✅ blade cuts and pushes material (blade tilt is visual only) |
-| WL-980 wheel loader | ✅ | ✅ scoops piles, loads trucks |
-| MG-160 motor grader | ✅ | ✅ levels terrain and recompacts to road surface |
+| DZ-8 bulldozer | ✅ | ✅ 4.2 m blade cuts its real footprint at the set depth (grade hold), tilt cuts a side slope, cut material piles against the blade, spills off the ends as windrows and settles at its angle of repose; load slows/stalls the machine; cannot slice in-situ rock (hardness > 4) |
+| WL-980 wheel loader | ✅ | ✅ bucket-width scoop from piles, loads trucks; a full bucket on the ground pushes like a blade |
+| MG-160 motor grader | ✅ | ✅ angled 3.8 m moldboard between the axles: cuts high spots, fills dips from the roll, leaves a windrow off the trailing end, recompacts the finished strip to road surface (no material created) |
 | SS-75 skid steer | ✅ | 🟡 bucket digs; forks mode is visual only (no pallets yet) |
 | TH-120 telehandler | ✅ | 🟡 boom lift/extend animate; no pallet handling yet |
 | BH-420 backhoe loader | ✅ | ✅ front loader and rear digging arm |
@@ -48,8 +48,9 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 |---|---|
 | WebGPU check + compatibility message | ✅ (WebGPU renderer; explicit WebGL 2 fallback). The WebGPU backend itself could not be run in the dev sandbox; see KNOWN_ISSUES. |
 | Graphics quality presets, dynamic resolution, particle scaling | ✅ |
+| Model LOD | ✅ Every machine has a detailed model (rounded panels, track shoes, tyre tread, live hydraulic rams, rails, lights) and a simple far model; trees, plant and shop also switch detail by distance. Switch distances come from the quality preset (low 35 m, medium 80 m, high 160 m for machines). |
 | PBR materials, shadows, fog | 🟡 standard PBR + shadow map + exponential fog; no AO, volumetric fog or water |
-| Terrain LOD, occlusion culling, streaming | ❌ chunking + frustum culling only |
+| Terrain LOD, occlusion culling, streaming | 🟡 Terrain chunks near the camera render at 2x grid resolution per axis (4x triangles, smoothed with micro relief, crack-free borders); far chunks use the sim grid. No occlusion culling or streaming. |
 | Ground deformation, ruts, drainage | ❌ (slope stability: partial, angle-of-repose slumping) |
 | Heavy-equipment categories: rope shovel, scraper, water truck, drill, compactor, ATD, underground fleet | ❌ |
 | Underground mine, ventilation, gas monitoring | ❌ |

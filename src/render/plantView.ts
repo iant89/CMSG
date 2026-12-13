@@ -108,7 +108,11 @@ interface Run {
 const along = (r: Run, s: number): V3 => r.a.clone().lerp(r.b, s / r.a.distanceTo(r.b));
 
 export class PlantView {
+  /** Moving and state-driven parts, always shown. */
   readonly group = new THREE.Group();
+  /** Static steelwork and concrete: full detail near the camera, simple massing far away. */
+  readonly hi: THREE.Group;
+  readonly lo: THREE.Group;
   private hopperFill: THREE.Mesh;
   private feedLumps: THREE.InstancedMesh;
   private productLumps: THREE.InstancedMesh;
@@ -380,7 +384,25 @@ export class PlantView {
     this.mast(b, B.x - bw / 2 - 6, bz - bd / 2 - 4, hb, 14);
     this.mast(b, pile.x - 10, pile.z - 6, t.heightAt(pile.x - 10, pile.z - 6), 14);
 
-    this.group.add(b.build(), this.rake, water, this.hopperFill, this.productPile, this.refusePile, this.lightGo, this.lightStop);
+    this.hi = b.build();
+    // Far LOD: the same footprint and silhouettes as a dozen boxes and cylinders.
+    const lo = new Batch();
+    lo.box(ph * 2 + 3, 1.6, ph * 2 + 3, H.x, hp + 0.3, H.z + 0.8, PM.concreteDark);
+    lo.member(along(this.feed, portalS), head, 1.6, PM.steel);
+    lo.box(5.2, 3, 1, portal.x, pg + 1.5, portal.z, PM.concrete);
+    lo.box(7, 6, 5, ch.x, chY + 3, ch.z, PM.clad);
+    lo.box(bw, bh, bd, B.x, hb + bh / 2, bz, PM.clad);
+    lo.box(bw + 0.8, 0.6, bd + 0.8, B.x, hb + bh + 0.3, bz, PM.roof);
+    lo.box(7, 5, 6, B.x - 3, hb + bh + 2.5, bz - 1, PM.clad);
+    lo.box(ww, wh, wd, wxc, hb + wh / 2, bz, PM.steel);
+    lo.member(this.stacker.a, this.stacker.b, 1.4, PM.steel);
+    lo.cyl(1.4, 1.4, pileTop - pileY, pile.x, pileY + (pileTop - pileY) / 2, pile.z, PM.concreteDark, 8);
+    lo.member(refuseRun.a, refuseRun.b, 1.2, PM.steel);
+    lo.box(4, 6, 4, rp.x, hb + 3, rp.z, PM.rust);
+    lo.cyl(6.4, 6.4, 3.1, th.x, ty + 1.55, th.z, PM.concrete, 16);
+    this.lo = lo.build();
+    for (const m of this.lo.children) m.castShadow = false;
+    this.group.add(this.rake, water, this.hopperFill, this.productPile, this.refusePile, this.lightGo, this.lightStop);
 
     // Coal lumps riding the feed and stacker belts.
     const lump = new THREE.DodecahedronGeometry(0.32, 0);
