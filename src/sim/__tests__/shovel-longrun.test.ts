@@ -8,7 +8,7 @@ import { loadSpot, type ShovelAI } from "../ai";
  * placed on the load spot (and emptied when full), so truck routing problems cannot hide or cause a shovel stall.
  */
 describe("auto excavator long run", () => {
-  it("keeps digging across rows and blocks for hours without stalling or entering its own hole", () => {
+  it("keeps digging along every strip for hours without stalling or entering its own hole", () => {
     const w = new World();
     w.timeScale = 1;
     const ex = w.vehicle("ex1")!;
@@ -34,7 +34,7 @@ describe("auto excavator long run", () => {
       ht.x = sp.x;
       ht.z = sp.z;
       ht.y = w.terrain.heightAt(sp.x, sp.z);
-      ht.yaw = ex.yaw + Math.PI / 2;
+      ht.yaw = sp.yaw;
       ht.speed = 0;
       if (totalVolume(ht.load) > ht.spec.capacity - 0.5) {
         moved += totalVolume(ht.load);
@@ -51,17 +51,17 @@ describe("auto excavator long run", () => {
       if (i % 100 === 0) {
         minY = Math.min(minY, ex.y);
         maxY = Math.max(maxY, ex.y);
-        rowsSeen.add(`${Math.round(ex.x / 24)}:${Math.round(ex.z / 7.5)}`);
+        rowsSeen.add(`${Math.round(ex.x / 7.5)}:${Math.round(ex.z / 6)}`);
       }
     }
-    expect(moved).toBeGreaterThan(1500);
+    expect(moved).toBeGreaterThan(1600);
     // Never more than 10 sim-minutes without delivering a bucket of material while there is still face to dig.
     expect(longestGap).toBeLessThan(600);
     // The excavator stayed on the working level: it never tipped into a trench or climbed a wall.
     expect(maxY - minY).toBeLessThan(2.5);
-    // It repositioned between rows and into the second block.
-    expect(rowsSeen.size).toBeGreaterThanOrEqual(5);
-    expect(ex.x).toBeLessThan(-45);
+    // It stepped back along the strips and moved across all five of them.
+    expect(rowsSeen.size).toBeGreaterThanOrEqual(12);
+    expect(ex.x).toBeGreaterThan(-36);
     expect(Number.isFinite(ex.x + ex.z + ex.digger!.boom)).toBe(true);
   }, 300000);
 });
