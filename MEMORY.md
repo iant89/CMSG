@@ -10,7 +10,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 | Type | Item | Status | Opened | Done | Why / notes | PR |
 |---|---|---|---|---|---|---|
-| enhancement | Terrain should look like its material: coal like coal, dirt like dirt, layered highwalls; more polygons; better textures | done, unverified | 2026-12-13 | 2026-12-13 | Per-pixel strata shader + CC0 Poly Haven textures; terrain tris ~2.7x on high (295k to 790k), 3 LOD rings. Needs real-device perf check, especially medium on phones. | PR TBD |
+| enhancement | Terrain should look like its material: coal like coal, dirt like dirt, layered highwalls; more polygons; better textures | done, unverified | 2026-12-13 | 2026-12-13 | Per-pixel strata shader + CC0 Poly Haven textures; terrain tris ~2.7x on high (295k to 790k), 3 LOD rings. Needs real-device perf check, especially medium on phones. | #16 |
 | bug | Auto haul cycle stalls after ~16-20 loads; trucks jam at the loading spot | open (partial fix) | 2026-12-13 | | Row 2 load spot is inside the previous trench; trucks pin each other on the rim. Queueing added, still stalls. | #5 |
 | wrong-behavior | Loading bay: trucks should turn, queue, back in, and exit straight out of the pit | open | 2026-12-13 | | Loaded trucks loop around the excavator end. Needs a return loop or reverse-in stage point. | |
 | bug | Excavator stops with "Face exhausted" at the pit west end | open | 2026-12-13 | | Cause not yet investigated. | |
