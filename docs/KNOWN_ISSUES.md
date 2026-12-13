@@ -1,7 +1,7 @@
 # Known issues
 
 - **WebGPU backend not exercised in CI/sandbox.** Rendering was verified through the WebGL 2 fallback (`?renderer=webgl`). The software WebGPU adapter in the development sandbox fails to create buffers, so the real WebGPU path needs checking on a device.
-- **Auto haul cycle stalls after ~35 min.** The excavator now works rows by retreating away from the face (never into its own hole) and trucks wait while it relocates, but in later rows trucks can fail to drive down into the dug trench to the load spot (~17 loads / ~500 t, then it idles). Drive a truck manually or reposition.
+- **Auto haul cycle still stalls in later rows (~55 min, ~20 loads, ~545 t).** In row 2 the load spot lies inside the previous row's trench; trucks that drive down to it can pin each other and wedge on the trench rim. Trucks now queue behind a truck on the spot, but a proper loading bay or trench ramp is still needed.
 - **Haul-truck turning on the pit floor can clip dug holes.** Trucks do not avoid terrain deeper than the road; steep cuts stop them (they then back up).
 - **Kinematic vehicles.** No suspension, collisions between machines, or tip-overs; trucks stop for each other but machines do not collide with the player or with each other physically.
 - **Terrain is a heightfield.** No overhangs or tunnels; the underground mine needs a separate structure.

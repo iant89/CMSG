@@ -221,6 +221,15 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
         ai.state = "loading";
         break;
       }
+      const sp = loadSpot(env);
+      if (sp && spotTaken(v, env, sp)) {
+        // Another truck is on the spot: hold here instead of circling into it.
+        cmd.throttle = 0;
+        cmd.brake = 1;
+        ai.route = null;
+        ai.state = "loading";
+        break;
+      }
       if (follow(v, ai, env, cmd, true)) {
         ai.route = null;
         ai.timer = 0;
@@ -231,23 +240,25 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
     case "loading": {
       v.msg = "Waiting for excavator";
       cmd.brake = 1;
-      // The shovel may have moved to a new face: follow it.
-      const spot = loadSpot(env);
-      const shovel = env.vehicles.find((o) => o.spec.code === "EX-350" && o.mode === "auto");
-      const moving = !!shovel && (shovel.ai as ShovelAI | null)?.phase === "relocate";
-      if (moving) break; // wait for the shovel to settle before positioning
-      if (spot && Math.hypot(spot.x - v.x, spot.z - v.z) > 2.6) {
-        ai.route = { nodeIds: [], pts: line(v.x, v.z, spot.x, spot.z), length: 0 };
-        ai.idx = 0;
-        ai.state = "toSpot";
-        break;
-      }
       const full = totalVolume(v.load) >= v.spec.capacity * 0.93;
       if (full || (ai.timer > 300 && totalVolume(v.load) > 2)) {
         const coalFrac = v.load[Mat.Coal]! / Math.max(1e-6, totalVolume(v.load));
         ai.cargoDest = coalFrac >= 0.5 ? "STOCK" : "DUMP";
         ai.state = "toDump";
         ai.route = null;
+      }
+      if (ai.state !== "loading") break;
+      // The shovel may have moved to a new face: follow it.
+      const spot = loadSpot(env);
+      const shovel = env.vehicles.find((o) => o.spec.code === "EX-350" && o.mode === "auto");
+      const moving = !!shovel && (shovel.ai as ShovelAI | null)?.phase === "relocate";
+      if (moving) break; // wait for the shovel to settle before positioning
+      if (spot && spotTaken(v, env, spot)) break; // queue behind the truck being loaded
+      if (spot && Math.hypot(spot.x - v.x, spot.z - v.z) > 2.6) {
+        ai.route = { nodeIds: [], pts: line(v.x, v.z, spot.x, spot.z), length: 0 };
+        ai.idx = 0;
+        ai.state = "toSpot";
+        break;
       }
       break;
     }
@@ -288,6 +299,11 @@ function line(x0: number, z0: number, x1: number, z1: number): { x: number; z: n
 }
 
 /** Where a truck should stand to be loaded: beside the working shovel, on its right. */
+/** True when another haul truck is standing on (or just short of) the loading spot. */
+function spotTaken(v: Vehicle, env: Env, spot: { x: number; z: number }): boolean {
+  return env.vehicles.some((o) => o !== v && o.spec.hauler && Math.hypot(o.x - spot.x, o.z - spot.z) < 8 && Math.hypot(o.x - v.x, o.z - v.z) < Math.hypot(spot.x - v.x, spot.z - v.z) + 8);
+}
+
 export function loadSpot(env: Env): { x: number; z: number } | null {
   for (const o of env.vehicles) {
     if (o.spec.code !== "EX-350" || o.mode !== "auto") continue;
