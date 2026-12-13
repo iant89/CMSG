@@ -24,6 +24,7 @@ The game is split into a **pure simulation** (`src/sim`, no DOM or GPU dependenc
 | `solar.ts` | NOAA solar position from latitude, longitude, date, time and axial tilt; day length; twilight/daylight factor. |
 | `weather.ts` | Markov weather fronts blended into cloud, precipitation, fog, wind, temperature, snow cover, lightning; wetness rates. |
 | `vehicles.ts` | 11-machine catalogue, drive dynamics (power, traction, grade, braking, steering, fuel, wear), arm kinematics with inverse kinematics, shared bucket dig/dump. |
+| `earthwork.ts` | **Tool–soil interaction** shared by every machine: `bladePass` (straight cutting edge of real width: strike-off at edge height, fill dips, shove the rest forward along the blade normal, blade face acts as a wall for slope relaxation) and `bucketCut` (swept teeth strip). Area-coverage weights keep sub-cell tools volume-correct. Also blade offsets shared with the renderer. |
 | `controls.ts` | Maps player input to each machine type (implements: blade, loader, grader, service trucks, bed tipping). |
 | `ai.ts` | Haul-truck state machine with pure-pursuit road following, right-hand lanes, traffic/deadlock handling, route re-planning; shovel operator (IK dig → lift → swing → dump). |
 | `world.ts` | Ties everything together, steps in fixed sub-steps, player character, fleet start layout. |

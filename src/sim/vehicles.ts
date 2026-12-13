@@ -1,5 +1,6 @@
 import { MATERIALS, Mat, MAT_COUNT, newVolumes, totalVolume, mass, dominantMaterial, type Volumes } from "./materials";
 import type { Terrain } from "./terrain";
+import { bucketCut, type GradeHold } from "./earthwork";
 import type { WeatherState } from "./weather";
 
 /**
@@ -61,18 +62,20 @@ export interface DiggerDims {
   rate: number;
   rear: boolean;
   swingLimit: number;
+  /** Bucket cutting-edge width, metres. */
+  bucketW: number;
 }
 export const EX_DIMS: DiggerDims = {
   fwd: 0.9, h: 2.3, Lb: 5.9, Ls: 3.1, Lk: 1.7,
   boom: [-0.45, 1.15], stick: [-2.7, -0.35], bucket: [-2.4, 0.7],
   rates: { swing: 0.75, boom: 0.5, stick: 0.7, bucket: 1.0 },
-  cap: 5.5, rate: 11, rear: false, swingLimit: Math.PI,
+  cap: 5.5, rate: 11, rear: false, swingLimit: Math.PI, bucketW: 1.9,
 };
 export const BH_DIMS: DiggerDims = {
   fwd: -2.3, h: 1.6, Lb: 3.3, Ls: 2.1, Lk: 0.95,
   boom: [-0.3, 1.2], stick: [-2.6, -0.3], bucket: [-2.3, 0.7],
   rates: { swing: 0.9, boom: 0.7, stick: 0.9, bucket: 1.2 },
-  cap: 1.2, rate: 3.5, rear: true, swingLimit: 1.2,
+  cap: 1.2, rate: 3.5, rear: true, swingLimit: 1.2, bucketW: 0.75,
 };
 /** A bucket is "open" (dumping) when its absolute angle is shallower than this. */
 export const DUMP_ANGLE = -0.95;
@@ -117,6 +120,10 @@ export interface Vehicle {
   odometer: number;
   ai: unknown;
   msg: string;
+  /** Resistance (N) from the implement this step: cutting and pushing soil. Set by the tool code. */
+  toolDrag: number;
+  /** Blade grade hold while a blade is working (dozer). */
+  grade: GradeHold | null;
 }
 
 export const modeName = (v: Vehicle): string => v.spec.modes[v.modeIdx] ?? v.spec.modes[0]!;
@@ -128,7 +135,7 @@ export function createVehicle(id: string, code: VehicleCode, x: number, z: numbe
   const v: Vehicle = {
     id, spec, x, y: t.heightAt(x, z), z, yaw, pitch: 0, roll: 0, speed: 0, steer: 0, throttle: 0,
     fuel: 100, wear: 0, mode: "idle", prevMode: "idle", modeIdx: 0, load: newVolumes(),
-    j: [0, 0, 0, 0], digger: hasDigger ? newDigger() : null, health: 1, odometer: 0, ai: null, msg: "",
+    j: [0, 0, 0, 0], digger: hasDigger ? newDigger() : null, health: 1, odometer: 0, ai: null, msg: "", toolDrag: 0, grade: null,
   };
   if (code === "BH-420") v.digger!.swing = 0;
   return v;
@@ -202,6 +209,9 @@ export function stepDrive(v: Vehicle, cmd: DriveCmd, env: Env, dt: number): void
   const drag = 0.5 * 1.2 * 6 * v.speed * Math.abs(v.speed);
   let resist = Math.sign(v.speed) * roll + drag + gravity;
   if (Math.abs(v.speed) < 0.15 && th === 0) resist = 0;
+  // Implement load (blade cutting / pushing a pile) opposes the direction of travel or of push.
+  const pushDir = Math.sign(v.speed) || Math.sign(th);
+  if (v.toolDrag > 0 && pushDir !== 0) resist += pushDir * v.toolDrag;
   const brakeCap = Math.min(mu * m * G, s.massT * 1000 * 5.5);
   const Fb = 0;
   const a = (F - resist) / m;
@@ -209,6 +219,8 @@ export function stepDrive(v: Vehicle, cmd: DriveCmd, env: Env, dt: number): void
   v.speed += a * dt;
   // Rolling resistance and engine drag alone cannot reverse the direction of travel.
   if (th === 0 && Math.sign(prev) !== 0 && Math.sign(v.speed) !== Math.sign(prev)) v.speed = 0;
+  // A blade load can stall the machine but never shove it backwards.
+  if (v.toolDrag > 0 && pushDir !== 0 && Math.sign(v.speed) === -pushDir && Math.sign(prev) !== -pushDir) v.speed = 0;
   // Service brakes remove speed down to zero and hold the machine unless the slope beats traction.
   if (cmd.brake > 0) {
     const dv = (clamp(cmd.brake, 0, 1) * brakeCap * dt) / m;
@@ -301,6 +313,8 @@ export interface Tip {
   a3: number;
   /** Horizontal distance from the swing axis. */
   reach: number;
+  /** Heading of the arm plane (world yaw). */
+  dir: number;
 }
 
 export function diggerTip(v: Vehicle, dims: DiggerDims = diggerDims(v)): Tip {
@@ -314,7 +328,7 @@ export function diggerTip(v: Vehicle, dims: DiggerDims = diggerDims(v)): Tip {
   const reach = dims.fwd * (dims.rear ? -1 : 1) + px;
   // `fwd` is the pivot offset along the arm direction; for the rear arm it is already behind the machine.
   const along = (dims.rear ? -dims.fwd : dims.fwd) + px;
-  return { x: v.x + Math.sin(dir) * along, z: v.z + Math.cos(dir) * along, y: v.y + dims.h + py, a3, reach };
+  return { x: v.x + Math.sin(dir) * along, z: v.z + Math.cos(dir) * along, y: v.y + dims.h + py, a3, reach, dir };
 }
 
 /** Inverse kinematics in the arm plane. Returns joint angles or null if unreachable (clamped). */
@@ -373,7 +387,10 @@ export interface BucketCtx {
   cap: number;
   /** Max bank m^3 per second removed at hardness 1. */
   rate: number;
-  radius: number;
+  /** Bucket (cutting edge) width, metres. */
+  width: number;
+  /** Horizontal direction the bucket faces (arm / machine heading). */
+  dir: [number, number];
   /** World tip position and previous position (for movement detection). */
   tip: { x: number; y: number; z: number };
   prev: { x: number; y: number; z: number };
@@ -413,7 +430,7 @@ export function bucketStep(env: Env, owner: Vehicle, b: BucketCtx, dt: number): 
     const hardness = MATERIALS[t.surfaceMaterial(idx)]!.hardness;
     const budget = Math.min(b.cap - have, (b.rate * dt) / (0.35 + 0.65 * hardness));
     const out = newVolumes();
-    const removed = t.excavateDisc(b.tip.x, b.tip.z, b.radius, b.tip.y, 0.45, out, budget);
+    const removed = bucketCut(t, { x: b.tip.x, y: b.tip.y, z: b.tip.z, px: b.prev.x, pz: b.prev.z, ax: b.dir[0], az: b.dir[1], width: b.width, maxStep: 0.45, budget }, out);
     if (removed > 0) {
       for (let i = 0; i < MAT_COUNT; i++) b.load[i]! += out[i]!;
       removedTotal = removed;
@@ -425,10 +442,13 @@ export function bucketStep(env: Env, owner: Vehicle, b: BucketCtx, dt: number): 
     }
   }
   if (b.open && have > 1e-4) {
-    const rel = Math.min(have, 6 * dt + 0.02);
-    const f = rel / have;
+    let rel = Math.min(have, 6 * dt + 0.02);
     const target = haulerBelow(env, b.tip.x, b.tip.y, b.tip.z, owner);
     if (!target && b.requireTarget) return removedTotal;
+    // An autonomous operator stops tipping when the body is full instead of spilling over the side.
+    if (target && b.requireTarget) rel = Math.min(rel, target.spec.capacity - totalVolume(target.load));
+    if (rel <= 1e-5) return removedTotal;
+    const f = rel / have;
     const mix = newVolumes();
     for (let i = 0; i < MAT_COUNT; i++) {
       mix[i] = b.load[i]! * f;

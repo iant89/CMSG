@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import { diggerDims, type Vehicle, type VehicleCode } from "../sim/vehicles";
 import { EX_DIMS, BH_DIMS } from "../sim/vehicles";
+import { DOZER_BLADE, GRADER_BLADE, dozerBladeOffset, dozerBladeTilt, graderBladeAngle, graderBladeOffset } from "../sim/earthwork";
 
 /** Procedural low-poly models for the eleven machine types, articulated from simulation joint state. */
 const mat = (color: number, rough = 0.7, metal = 0.2) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
@@ -198,7 +199,8 @@ const buildDozer: Builder = () => {
   arm.add(box(0.2, 0.3, 2.6, M.steel, 1.5, 0, 1.2), box(0.2, 0.3, 2.6, M.steel, -1.5, 0, 1.2));
   const blade = new THREE.Group();
   blade.position.z = 2.6;
-  blade.add(box(3.9, 1.2, 0.3, M.yellowDark, 0, 0.3, 0), box(3.9, 0.15, 0.4, M.steel, 0, -0.3, 0.05));
+  const bw = DOZER_BLADE.halfWidth * 2;
+  blade.add(box(bw, 1.2, 0.3, M.yellowDark, 0, 0.3, 0), box(bw, 0.15, 0.4, M.steel, 0, -0.3, 0.05));
   arm.add(blade);
   root.add(arm);
   shadow(root);
@@ -206,8 +208,10 @@ const buildDozer: Builder = () => {
     root,
     update(v) {
       rig(root, v);
-      arm.rotation.x = v.j[0] * 0.22 - 0.12;
-      blade.rotation.z = v.j[1] * 0.12;
+      // Put the cutting edge where the simulation cuts: lift offset from the track plane, and tilt.
+      const edge = dozerBladeOffset(v.j[0]);
+      arm.rotation.x = Math.asin(Math.max(-0.9, Math.min(0.9, (0.75 - 0.375 - edge) / 2.6)));
+      blade.rotation.z = dozerBladeTilt(v.j[1]);
     },
   };
 };
@@ -319,7 +323,8 @@ const buildGrader: Builder = () => {
     root.add(w);
   }
   const draw = new THREE.Group();
-  draw.position.set(0, 1.2, 2.6);
+  // Moldboard between the axles, where the simulation cuts (GRADER_BLADE.forward).
+  draw.position.set(0, 1.2, GRADER_BLADE.forward - 1.3);
   draw.add(box(0.2, 0.2, 2.2, M.steel, 0, 0, 1.0));
   const board = new THREE.Group();
   board.position.set(0, 0, 1.3);
@@ -332,8 +337,9 @@ const buildGrader: Builder = () => {
     update(v, dt) {
       rig(root, v);
       spinWheels(wheels, v, wr, dt);
-      draw.position.y = 1.2 - v.j[0] * 0.55;
-      board.rotation.y = v.j[1] * 0.6;
+      // Moldboard edge sits at the simulated cutting height, angled so the right end trails.
+      draw.position.y = graderBladeOffset(v.j[0]) + 0.81;
+      board.rotation.y = graderBladeAngle(v.j[1]);
     },
   };
 };

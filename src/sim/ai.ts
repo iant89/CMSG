@@ -637,7 +637,7 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
   // Bucket physics (dig / dump) with the bucket as it now stands.
   const tip = diggerTip(v, dims);
   d.loadVol = totalVolume(d.load);
-  bucketStep(env, v, { load: d.load, cap, rate: dims.rate, radius: 1.3, tip, prev: ai.prevTip, open: tip.a3 > DUMP_ANGLE && ai.phase === "dump" && !!loadingTruck(v, env), canDig: ai.phase === "drag" || ai.phase === "plunge", requireTarget: true }, dt);
+  bucketStep(env, v, { load: d.load, cap, rate: dims.rate, width: dims.bucketW, dir: fwdOf(tip.dir), tip, prev: ai.prevTip, open: tip.a3 > DUMP_ANGLE && ai.phase === "dump" && !!loadingTruck(v, env), canDig: ai.phase === "drag" || ai.phase === "plunge", requireTarget: true }, dt);
   d.loadVol = totalVolume(d.load);
   ai.prevTip = { x: tip.x, y: tip.y, z: tip.z };
   stepDrive(v, cmd, env, dt);
