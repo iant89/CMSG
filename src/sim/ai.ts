@@ -568,8 +568,12 @@ export interface ShovelAI {
   fail: number;
   /** Seconds spent tamping the current load. */
   tampT: number;
+  /** Waypoints still to drive on the way to the next dig station (the last one is the station). */
+  way: { x: number; z: number }[];
+  /** Relocation plans that failed since the last successful dig; skips that many candidates in the plan. */
+  skip: number;
 }
-export const newShovelAI = (): ShovelAI => ({ phase: "pick", tx: 0, tz: 0, tipY: 0, surf: 0, drag: 0, t: 0, prevTip: { x: 0, y: 0, z: 0 }, cycles: 0, waiting: false, stx: 0, stz: 0, fail: 0, tampT: 0 });
+export const newShovelAI = (): ShovelAI => ({ phase: "pick", tx: 0, tz: 0, tipY: 0, surf: 0, drag: 0, t: 0, prevTip: { x: 0, y: 0, z: 0 }, cycles: 0, waiting: false, stx: 0, stz: 0, fail: 0, tampT: 0, way: [], skip: 0 });
 
 function moveTo(cur: number, target: number, rate: number, dt: number): { v: number; done: boolean; u: number } {
   const e = target - cur;
@@ -597,6 +601,23 @@ function armToward(v: Vehicle, env: Env, wx: number, wy: number, wz: number, a3:
   const swingErr = Math.abs(wrapAngle(swing - d.swing));
   stepDiggerJoints(v, inp, env, dt);
   return swingErr < 0.05 && Math.abs(ik.boom - d.boom) < 0.05 && Math.abs(ik.stick - d.stick) < 0.06 && Math.abs(ik.bucket - d.bucket) < 0.08;
+}
+
+/**
+ * Arm pose for tipping over a truck bed. Prefers the usual dump height, but a truck parked close (or below the
+ * machine) can leave the bucket unable to curl far enough to tip there; raise the target until it can, so the
+ * excavator never hangs in the dump phase with a full bucket.
+ */
+export function dumpPose(dims: ReturnType<typeof diggerDims>, r: number, dy: number): { boom: number; stick: number; bucket: number } {
+  let best = solveArm(dims, r, dy, 0.2);
+  for (let lift = 0; lift <= 3.5; lift += 0.5) {
+    for (const a3 of [0.2, 0.0, -0.2]) {
+      const ik = solveArm(dims, r, dy + lift, a3);
+      if (ik.boom + ik.stick + ik.bucket > DUMP_ANGLE + 0.05) return ik;
+      best = ik;
+    }
+  }
+  return best;
 }
 
 export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
@@ -637,14 +658,16 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       if (bestScore <= 0) {
         ai.fail = 0;
         // Face is mined out: move to the next dig station (along the face, then to the next row).
-        const next = nextStation(v, t);
+        const next = nextStation(v, t, ai.skip);
         if (!next) {
           v.msg = "Dig area mined out - reposition excavator";
           ai.t = 0;
           break;
         }
-        ai.stx = next.x;
-        ai.stz = next.z;
+        ai.way = next;
+        const last = next[next.length - 1]!;
+        ai.stx = last.x;
+        ai.stz = last.z;
         ai.phase = "relocate";
         ai.t = 0;
         v.msg = "Relocating to new face";
@@ -686,6 +709,7 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       armToward(v, env, px, ai.tipY + ai.drag * 0.4, pz, -1.25 - ai.drag * 1.0, d.swing, dt);
       if (ai.drag >= 1 || d.loadVol >= cap - 0.05) {
         ai.fail = d.loadVol < 0.4 ? ai.fail + 1 : 0;
+        if (d.loadVol >= 0.4) ai.skip = 0;
         ai.phase = "lift";
         ai.t = 0;
       }
@@ -718,7 +742,9 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       const bd = Math.hypot(bedX - v.x, bedZ - v.z);
       const ok = armToward(v, env, v.x + Math.sin(v.yaw + ang) * bd, truck.y + 4.4, v.z + Math.cos(v.yaw + ang) * bd, -2.25, ang, dt);
       void dist;
-      if (ok) {
+      // A truck parked skewed or close can leave the joint tolerance unreachable; the dump phase servos
+      // to the bed itself, so move on after a while rather than hang here.
+      if (ok || ai.t > 15) {
         ai.phase = "dump";
         ai.t = 0;
       }
@@ -734,14 +760,21 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
         const bedZ = truck.z - tfz * truck.spec.halfL * 0.3;
         const ang = wrapAngle(Math.atan2(bedX - v.x, bedZ - v.z) - v.yaw);
         const bd = Math.hypot(bedX - v.x, bedZ - v.z);
-        const ik = solveArm(dims, bd - dims.fwd, truck.y + 4.4 - (v.y + dims.h), 0.2);
+        const ik = dumpPose(dims, bd - dims.fwd, truck.y + 4.4 - (v.y + dims.h));
         const off = Math.hypot(tip0.x - bedX, tip0.z - bedZ);
         if (off > 4.5 && d.loadVol > 0.02) {
           ai.phase = "swingTo";
           ai.t = 0;
           break;
         }
-        tipOk = off < 2.0 || tip0.a3 > DUMP_ANGLE - 0.3;
+        // Tip once the bucket is over the bed. A bed parked close or skewed can leave the tip a little off
+        // the bed centre (arm reach limit), so accept anywhere over the bed footprint, or after a timeout.
+        const ax = tip0.x - truck.x;
+        const az = tip0.z - truck.z;
+        const along = ax * tfx + az * tfz;
+        const across = ax * tfz - az * tfx;
+        const overBed = Math.abs(along) < truck.spec.halfL - 0.3 && Math.abs(across) < truck.spec.halfW - 0.1;
+        tipOk = off < 2.0 || overBed || ai.t > 12 || tip0.a3 > DUMP_ANGLE - 0.3;
         const sw = moveTo(d.swing, ang, dims.rates.swing, dt);
         const bm = moveTo(d.boom, ik.boom, dims.rates.boom, dt);
         const st = moveTo(d.stick, ik.stick, dims.rates.stick, dt);
@@ -784,13 +817,14 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
     case "relocate": {
       // Tuck the arm and drive the tracks to the next station, then face west.
       armToward(v, env, v.x + Math.sin(v.yaw) * 5, v.y + 2.4, v.z + Math.cos(v.yaw) * 5, -2.0, 0, dt);
-      // Change rows along the undug end of the row, then drive to the station.
-      const legRow = Math.abs(v.z - ai.stz) > 1.5 && Math.abs(v.x - ai.stx) > 1.5;
-      const dx = (legRow ? v.x : ai.stx) - v.x;
-      const dz = ai.stz - v.z;
+      // Drive the planned waypoints in order (along undug ground), then square up to the face at the station.
+      const wp = ai.way[0] ?? { x: ai.stx, z: ai.stz };
+      const dx = wp.x - v.x;
+      const dz = wp.z - v.z;
       const dist = Math.hypot(dx, dz);
+      const lastLeg = ai.way.length <= 1;
       cmd.brake = 0;
-      if (dist > 1.2) {
+      if (dist > (lastLeg ? 1.2 : 2.0)) {
         const err = wrapAngle(Math.atan2(dx, dz) - v.yaw);
         cmd.steer = clamp(err * 2, -1, 1);
         cmd.throttle = Math.abs(err) < 0.35 ? Math.min(0.8, 0.15 + dist * 0.3) : 0;
@@ -799,23 +833,32 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
         if (cmd.throttle > 0 && isHole(t, v.x, v.z, v.x + Math.sin(v.yaw) * 3.2, v.z + Math.cos(v.yaw) * 3.2)) {
           cmd.throttle = 0;
           cmd.brake = 1;
-          v.msg = "Hole ahead - holding position";
+          v.msg = "Hole ahead - choosing another face";
+          ai.skip++;
+          ai.way = [];
           ai.phase = "pick";
           ai.t = 0;
           ai.fail = 2;
           break;
         }
+      } else if (!lastLeg) {
+        ai.way.shift();
       } else {
         cmd.brake = 1;
         const err = wrapAngle(FACE_YAW - v.yaw);
         cmd.steer = clamp(err * 2, -1, 1);
         if (Math.abs(err) < 0.05) {
+          ai.way = [];
           ai.phase = "pick";
           ai.t = 0;
         }
       }
       if (ai.t > 240) {
-        ai.phase = "pick"; // give up relocating; try digging from here
+        // Wedged (a wall, a stuck track): drop this plan and take the next candidate face instead.
+        ai.skip++;
+        ai.way = [];
+        ai.fail = 2;
+        ai.phase = "pick";
         ai.t = 0;
       }
       break;
@@ -836,7 +879,7 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
 
 /** Excavator faces west so trucks stand on its right (north) side. */
 const FACE_YAW = -Math.PI / 2;
-const ROW_Z = [28.5, 21, 13.5];
+const ROW_Z = [28.5, 21, 13.5, 6];
 
 /** True when the ground at (x,z) lies well below the ground the machine stands on: a dug hole. */
 export function isHole(t: Terrain, fromX: number, fromZ: number, x: number, z: number): boolean {
@@ -844,20 +887,29 @@ export function isHole(t: Terrain, fromX: number, fromZ: number, x: number, z: n
 }
 const HOLE_DEPTH = 0.9;
 
-/** Next dig station: a short step back along the row, then the next row. Never a station inside a hole. */
-function nextStation(v: Vehicle, t: Terrain): { x: number; z: number } | null {
+/** Dig blocks (west edge of each block's stations). A block is worked in rows, retreating east along each row. */
+const BLOCK_X0 = [-36, -60];
+const BLOCK_LEN = 10;
+/** Undug lane (north of the working rows) used to tram to the next block without crossing a hole. */
+const LANE_Z = 43.5;
+
+/**
+ * Candidate next dig stations as waypoint lists, best first: a short step back along the row, the next row in
+ * this block, then the first row of the next block via the north lane. Stations inside a hole are never offered.
+ * `skip` drops that many candidates, so a plan that failed once is not retried forever.
+ */
+function nextStation(v: Vehicle, t: Terrain, skip = 0): { x: number; z: number }[] | null {
   const row = ROW_Z.reduce((best, z, i) => (Math.abs(z - v.z) < Math.abs(ROW_Z[best]! - v.z) ? i : best), 0);
+  const blk = Math.max(0, BLOCK_X0.findIndex((x0) => v.x >= x0 - 3));
+  const x0 = BLOCK_X0[blk]!;
   const ok = (c: { x: number; z: number }) => !isHole(t, v.x, v.z, c.x, c.z) && !isHole(t, v.x, v.z, c.x + Math.sin(FACE_YAW) * -2, c.z);
-  if (v.x < -26) {
-    // Retreat away from the face: the machine always stands on ground it has not dug.
-    const c = { x: v.x + 3, z: ROW_Z[row]! };
-    if (ok(c)) return c;
-  }
-  if (row + 1 < ROW_Z.length) {
-    const c = { x: -36, z: ROW_Z[row + 1]! };
-    if (ok(c)) return c;
-  }
-  return null;
+  const plans: { x: number; z: number }[][] = [];
+  if (v.x < x0 + BLOCK_LEN) plans.push([{ x: v.x + 3, z: ROW_Z[row]! }]);
+  if (row + 1 < ROW_Z.length) plans.push([{ x: v.x, z: ROW_Z[row + 1]! }, { x: x0, z: ROW_Z[row + 1]! }]);
+  const nx = BLOCK_X0[blk + 1];
+  if (nx !== undefined) plans.push([{ x: v.x, z: LANE_Z }, { x: nx, z: LANE_Z }, { x: nx, z: ROW_Z[0]! }]);
+  const valid = plans.filter((p) => ok(p[p.length - 1]!));
+  return valid[skip] ?? null;
 }
 
 function nearSpot(o: Vehicle, ex: Vehicle): boolean {
