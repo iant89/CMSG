@@ -8,6 +8,7 @@ import type { Vehicle } from "../sim/vehicles";
 import { M, buildPlayerFigure, buildVehicleView, type VehicleView } from "./models";
 import { ParticleSystem } from "./particles";
 import { TerrainView } from "./terrainView";
+import { PlantView } from "./plantView";
 
 export interface Quality {
   name: "low" | "medium" | "high";
@@ -55,8 +56,7 @@ export class GameView {
   private rain: THREE.LineSegments;
   private rainPos: Float32Array;
   private snowPts: ParticleSystem;
-  private plant: THREE.Group;
-  private stockpile: THREE.Mesh;
+  private plant: PlantView;
   private quality: Quality = QUALITY.medium;
   private lastSnow = 0;
   private lastWetRefresh = 0;
@@ -111,11 +111,8 @@ export class GameView {
     this.scene.add(this.rain);
     for (let i = 0; i < 2200; i++) this.seedRain(i, 0, 0, 0);
 
-    this.plant = this.buildPlant();
-    this.stockpile = new THREE.Mesh(new THREE.ConeGeometry(7, 4, 14), new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.9 }));
-    this.stockpile.position.set(LAYOUT.stockNode.x + 4, world.terrain.heightAt(LAYOUT.stockNode.x + 4, LAYOUT.stockNode.z + 6) + 1.5, LAYOUT.stockNode.z + 6);
-    this.stockpile.castShadow = true;
-    this.scene.add(this.plant, this.stockpile, this.buildShop(), this.player);
+    this.plant = new PlantView(world);
+    this.scene.add(this.plant.group, this.buildShop(), this.player);
     this.buildTrees();
     for (const v of world.vehicles) this.addVehicleView(v);
     world.fx = (k, x, y, z, n, mat) => this.emit(k, x, y, z, n, mat);
@@ -202,27 +199,6 @@ export class GameView {
     const tank = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 6, 14), new THREE.MeshStandardMaterial({ color: 0xc23b22, roughness: 0.6 }));
     tank.position.set(x + 15, y + 3, z + 18);
     for (const o of [shed, roof, tank]) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-      g.add(o);
-    }
-    return g;
-  }
-
-  private buildPlant(): THREE.Group {
-    const g = new THREE.Group();
-    const t = this.world.terrain;
-    const { x, z } = LAYOUT.stockNode;
-    const y = t.heightAt(x, z);
-    const steel = new THREE.MeshStandardMaterial({ color: 0x7b8088, roughness: 0.5, metalness: 0.6 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(12, 14, 12), new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.7 }));
-    body.position.set(x + 4, y + 7, z - 12);
-    const hopper = new THREE.Mesh(new THREE.CylinderGeometry(5, 2, 4, 10), steel);
-    hopper.position.set(x - 5, y + 3, z - 4);
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 24), new THREE.MeshStandardMaterial({ color: 0x222222 }));
-    belt.position.set(x + 4, y + 8, z + 2);
-    belt.rotation.x = -0.28;
-    for (const o of [body, hopper, belt]) {
       o.castShadow = true;
       o.receiveShadow = true;
       g.add(o);
@@ -338,11 +314,7 @@ export class GameView {
     this.dust.update(dt, wx, wz);
     this.debris.update(dt, wx, wz);
     this.smoke.update(dt, wx, wz);
-    // stockpile grows with delivered coal
-    const size = 0.2 + Math.min(1.6, w.stats.coalDeliveredT / 600);
-    this.stockpile.scale.set(size, size, size);
-    const sy = t.heightAt(this.stockpile.position.x, this.stockpile.position.z);
-    this.stockpile.position.y = sy + 2 * size;
+    this.plant.update(dt, 1 - daylight(w.sun.elevation));
   }
 
   private updateSky(dt: number): void {

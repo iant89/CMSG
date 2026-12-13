@@ -28,9 +28,37 @@ export const LAYOUT = {
   rampTop: { x: 90, z: 36 },
   junction2: { x: 104, z: 0 },
   dumpNode: { x: 88, z: -62 },
-  stockNode: { x: 122, z: 6 },
+  /** Staging point east of the dump pocket where coal trucks stop before reversing in. */
+  stockNode: { x: 124, z: 0 },
   shopNode: { x: 90, z: 100 },
   player: { x: 74, z: 46 },
+  /** Coal preparation plant fed from a truck dump pocket over an underground feeder. */
+  plant: {
+    /**
+     * Receiving hopper (dump pocket) centre; the grizzly sits at pad level. Its south lip is set back
+     * from the stance so the truck stands on level ground while the tipped load arcs into the pocket.
+     */
+    hopper: { x: 114, z: 20.7 },
+    /** Half size of the pocket opening (m). */
+    pocketHalf: 2.6,
+    /** Depth of the pocket below the pad (m). */
+    pocketDepth: 3.2,
+    /** Where a truck stands to tip: facing south, tail over the grizzly. */
+    stance: { x: 114, z: 13, yaw: Math.PI },
+    /** Radius of the reversing hook from the staging point into the stance. */
+    hookR: 10,
+    /** Feeder belt: tail under the hopper, tunnel portal, head at the crusher house. */
+    beltTail: { x: 114, z: 23 },
+    portal: { x: 114, z: 40 },
+    beltHead: { x: 114, z: 66 },
+    /** Depth of the feeder belt tail below the pad and height of the belt head above the plant pad (m). */
+    tailDepth: 5.5,
+    headHeight: 9,
+    building: { x: 114, z: 75 },
+    productPile: { x: 128, z: 97 },
+    rejectPile: { x: 98, z: 62 },
+    thickener: { x: 131, z: 60 },
+  },
 };
 
 export interface Strata {
@@ -187,7 +215,7 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
     J1: topH,
     J2: s(L.junction2.x, L.junction2.z),
     DUMP: s(L.dumpNode.x, L.dumpNode.z),
-    STOCK: s(L.stockNode.x, L.stockNode.z),
+    STOCK: s(L.junction2.x, L.junction2.z),
     SHOP: s(L.shopNode.x, L.shopNode.z),
   };
   roads.addNode({ id: "LOAD", kind: "load", ...L.loadNode });
@@ -215,7 +243,8 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
     { id: "LOAD-J0", a: "LOAD", b: "J0", list: [[L.loadNode.x, L.loadNode.z], [-48, 36.5], [-53, 40], [-54, 44], [-50, 47], [-42, 47], [-32, 44], [-24, 38], [L.rampFoot.x, L.rampFoot.z]], oneWay: true },
     { id: "J1-J2", a: "J1", b: "J2", list: [[L.rampTop.x, L.rampTop.z], [98, 20], [L.junction2.x, L.junction2.z]] },
     { id: "J2-DUMP", a: "J2", b: "DUMP", list: [[L.junction2.x, L.junction2.z], [102, -30], [L.dumpNode.x, L.dumpNode.z]] },
-    { id: "J2-STOCK", a: "J2", b: "STOCK", list: [[L.junction2.x, L.junction2.z], [114, 3], [L.stockNode.x, L.stockNode.z]] },
+    // Plant approach: straight past the dump pocket to the staging point, then the truck reverses in.
+    { id: "J2-STOCK", a: "J2", b: "STOCK", list: [[L.junction2.x, L.junction2.z], [114, 0], [L.stockNode.x, L.stockNode.z]] },
     { id: "J1-SHOP", a: "J1", b: "SHOP", list: [[L.rampTop.x, L.rampTop.z], [88, 70], [L.shopNode.x, L.shopNode.z]] },
   ];
 
@@ -238,7 +267,11 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
   }
   // Pads first so roads blend into them.
   levelPad(t, L.dumpNode.x, L.dumpNode.z - 6, 14, 12, nodeH.DUMP!);
-  levelPad(t, L.stockNode.x, L.stockNode.z, 14, 12, nodeH.STOCK!);
+  // Dump pocket pad (approach road, reversing hook and tipping stance) and the plant pad.
+  const P = L.plant;
+  levelPad(t, 116, 9, 14, 16, nodeH.STOCK!);
+  const plantH = s(P.building.x, P.building.z - 4);
+  levelPad(t, 115, 70, 22, 15, plantH);
   levelPad(t, L.shopNode.x, L.shopNode.z, 16, 14, nodeH.SHOP!);
   for (const b of built) {
     buildRoadBed(t, b.pts, 5, 4);
@@ -255,6 +288,17 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
       oneWay: b.oneWay,
     });
   }
+  // Dig the dump pocket below the pad: the grizzly and hopper sit in it (the pad itself stays a road).
+  const tmp = newVolumes();
+  for (let iz = 0; iz < t.N; iz++)
+    for (let ix = 0; ix < t.N; ix++) {
+      const dx = Math.abs(t.vx(ix) - P.hopper.x);
+      const dz = Math.abs(t.vz(iz) - P.hopper.z);
+      if (dx > P.pocketHalf || dz > P.pocketHalf) continue;
+      const i = t.idx(ix, iz);
+      t.gradeTo(i, nodeH.STOCK! - P.pocketDepth, tmp);
+      t.road[i] = 0;
+    }
   // The pit floor around the load point becomes a working bench: keep coal exposed beside the road.
   t.dirty.clear();
   t.unstable.clear();
@@ -280,6 +324,8 @@ export function treePositions(t: Terrain, count = 260, seed = WORLD_SEED): { x: 
     const m = t.surfaceMaterial(i);
     if (m !== Mat.Topsoil && m !== Mat.Soil) continue;
     if (Math.hypot(x - LAYOUT.shopNode.x, z - LAYOUT.shopNode.z) < 24) continue;
+    // Plant corridor: dump pocket, buried feeder tunnel, feed gallery, refuse bin and product stockpile.
+    if (x > 88 && z > -8 && z < 110) continue;
     if (Math.hypot(x - LAYOUT.player.x, z - LAYOUT.player.z) < 22) continue;
     // Keep clear of road cells within 7 m.
     let near = false;

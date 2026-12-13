@@ -1,3 +1,4 @@
+import type { PlantState } from "./plant";
 import { MATERIALS, Mat, MAT_COUNT, newVolumes, totalVolume, mass, dominantMaterial, type Volumes } from "./materials";
 import type { Terrain } from "./terrain";
 import type { WeatherState } from "./weather";
@@ -151,6 +152,8 @@ export interface Env {
   vehicles: Vehicle[];
   weather: WeatherState;
   stats: Stats;
+  /** Coal preparation plant (dump pocket hopper). Absent in bare test environments. */
+  plant?: PlantState;
   fx: (kind: FxKind, x: number, y: number, z: number, n: number, mat?: Mat) => void;
   rand: () => number;
 }
