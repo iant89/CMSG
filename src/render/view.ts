@@ -7,6 +7,8 @@ import type { World } from "../sim/world";
 import type { Vehicle } from "../sim/vehicles";
 import { M, buildPlayerFigure, buildVehicleView, type VehicleView } from "./models";
 import { ParticleSystem } from "./particles";
+import { buildPlant, buildShop, stockpileGeometry, treeGeometries } from "./props";
+import { triangleCount } from "./kit";
 import { TerrainView } from "./terrainView";
 
 export interface Quality {
@@ -17,11 +19,20 @@ export interface Quality {
   particles: number;
   trees: number;
   viewDistance: number;
+  /** Machines closer than this (m) use the high-detail model. */
+  vehicleLod: number;
+  /** Terrain chunks closer than this (m) are drawn at `terrainSubdiv` x resolution. */
+  terrainDetail: number;
+  terrainSubdiv: number;
+  /** Trees closer than this (m) use the detailed tree. */
+  treeLod: number;
+  /** Plant and shop closer than this (m) use their detailed builds. */
+  propLod: number;
 }
 export const QUALITY: Record<Quality["name"], Quality> = {
-  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420 },
-  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600 },
-  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900 },
+  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 35, terrainDetail: 50, terrainSubdiv: 2, treeLod: 35, propLod: 90 },
+  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, terrainDetail: 110, terrainSubdiv: 2, treeLod: 70, propLod: 180 },
+  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, terrainDetail: 220, terrainSubdiv: 2, treeLod: 140, propLod: 400 },
 };
 
 export type CameraMode = "third" | "first";
@@ -61,7 +72,8 @@ export class GameView {
   private lastSnow = 0;
   private lastWetRefresh = 0;
   private tmpC = new THREE.Color();
-  private trees: THREE.InstancedMesh[] = [];
+  private trees: { pos: THREE.Matrix4[]; at: THREE.Vector3[]; hi: THREE.InstancedMesh[]; lo: THREE.InstancedMesh[]; lastX: number; lastZ: number } | null = null;
+  private props: { hi: THREE.Group; lo: THREE.Group; at: THREE.Vector3 }[] = [];
   private rng = Math.random;
   private camPos = new THREE.Vector3();
   private shake = 0;
@@ -111,11 +123,12 @@ export class GameView {
     this.scene.add(this.rain);
     for (let i = 0; i < 2200; i++) this.seedRain(i, 0, 0, 0);
 
-    this.plant = this.buildPlant();
-    this.stockpile = new THREE.Mesh(new THREE.ConeGeometry(7, 4, 14), new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.9 }));
+    this.plant = this.buildPropLod(buildPlant(world.terrain, true), buildPlant(world.terrain, false), LAYOUT.stockNode.x, LAYOUT.stockNode.z);
+    this.stockpile = new THREE.Mesh(stockpileGeometry(true), new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.9 }));
     this.stockpile.position.set(LAYOUT.stockNode.x + 4, world.terrain.heightAt(LAYOUT.stockNode.x + 4, LAYOUT.stockNode.z + 6) + 1.5, LAYOUT.stockNode.z + 6);
     this.stockpile.castShadow = true;
-    this.scene.add(this.plant, this.stockpile, this.buildShop(), this.player);
+    const shop = this.buildPropLod(buildShop(world.terrain, true), buildShop(world.terrain, false), LAYOUT.shopNode.x, LAYOUT.shopNode.z);
+    this.scene.add(this.plant, this.stockpile, shop, this.player);
     this.buildTrees();
     for (const v of world.vehicles) this.addVehicleView(v);
     world.fx = (k, x, y, z, n, mat) => this.emit(k, x, y, z, n, mat);
@@ -136,7 +149,9 @@ export class GameView {
     this.smoke.quality = this.quality.particles;
     this.camera.far = this.quality.viewDistance + 300;
     this.camera.updateProjectionMatrix();
-    this.trees.forEach((t, i) => (t.count = Math.floor((t.userData.total as number) * Math.min(1, this.quality.trees / 260)) * (i >= 0 ? 1 : 1)));
+    this.terrain.subdiv = this.quality.terrainSubdiv;
+    this.terrain.detailDistance = this.quality.terrainDetail;
+    if (this.trees) this.trees.lastX = Infinity;
   }
   get qualityName(): Quality["name"] {
     return this.quality.name;
@@ -166,68 +181,83 @@ export class GameView {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Trees as two instanced sets (detailed near the camera, simple further out). */
   private buildTrees(): void {
     const t = this.world.terrain;
     const list = treePositions(t, 260);
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 2.4, 6);
-    const crownGeo = new THREE.ConeGeometry(1.7, 5.2, 8);
-    const trunk = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 }), list.length);
-    const crown = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0x2e5a2a, roughness: 1 }), list.length);
-    const m = new THREE.Matrix4();
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x2e5a2a, roughness: 1 });
+    const make = (hi: boolean) =>
+      treeGeometries(hi).map((g, i) => {
+        const im = new THREE.InstancedMesh(g, i === 0 ? trunkMat : crownMat, list.length);
+        im.castShadow = true;
+        im.receiveShadow = hi;
+        im.frustumCulled = false;
+        im.count = 0;
+        this.scene.add(im);
+        return im;
+      });
+    const pos: THREE.Matrix4[] = [];
+    const at: THREE.Vector3[] = [];
+    const q = new THREE.Quaternion();
     list.forEach((p, i) => {
-      const y = t.heightAt(p.x, p.z);
-      m.compose(new THREE.Vector3(p.x, y + 1.2 * p.s, p.z), new THREE.Quaternion(), new THREE.Vector3(p.s, p.s, p.s));
-      trunk.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(p.x, y + (2.4 + 2.2) * p.s, p.z), new THREE.Quaternion(), new THREE.Vector3(p.s, p.s, p.s));
-      crown.setMatrixAt(i, m);
+      const v = new THREE.Vector3(p.x, t.heightAt(p.x, p.z), p.z);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 2.399);
+      pos.push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(p.s, p.s, p.s)));
+      at.push(v);
     });
-    for (const im of [trunk, crown]) {
-      im.userData.total = list.length;
-      im.castShadow = true;
-      im.frustumCulled = false;
-      this.trees.push(im);
-      this.scene.add(im);
+    this.trees = { pos, at, hi: make(true), lo: make(false), lastX: Infinity, lastZ: Infinity };
+  }
+
+  /** Re-sort trees into the detailed and simple sets when the camera has moved far enough. */
+  private updateTrees(): void {
+    const tr = this.trees;
+    if (!tr) return;
+    const c = this.camera.position;
+    if (Math.hypot(c.x - tr.lastX, c.z - tr.lastZ) < 8) return;
+    tr.lastX = c.x;
+    tr.lastZ = c.z;
+    const limit = Math.floor(tr.pos.length * Math.min(1, this.quality.trees / 260));
+    const near = this.quality.treeLod;
+    let nh = 0;
+    let nl = 0;
+    for (let i = 0; i < limit; i++) {
+      const p = tr.at[i]!;
+      if (Math.hypot(p.x - c.x, p.z - c.z) < near) {
+        for (const im of tr.hi) im.setMatrixAt(nh, tr.pos[i]!);
+        nh++;
+      } else {
+        for (const im of tr.lo) im.setMatrixAt(nl, tr.pos[i]!);
+        nl++;
+      }
+    }
+    for (const im of tr.hi) {
+      im.count = nh;
+      im.instanceMatrix.needsUpdate = true;
+    }
+    for (const im of tr.lo) {
+      im.count = nl;
+      im.instanceMatrix.needsUpdate = true;
     }
   }
 
-  private buildShop(): THREE.Group {
+  private buildPropLod(hi: THREE.Group, lo: THREE.Group, x: number, z: number): THREE.Group {
     const g = new THREE.Group();
-    const t = this.world.terrain;
-    const { x, z } = LAYOUT.shopNode;
-    const y = t.heightAt(x, z);
-    const shed = new THREE.Mesh(new THREE.BoxGeometry(20, 7, 11), new THREE.MeshStandardMaterial({ color: 0x8a949c, roughness: 0.8, metalness: 0.3 }));
-    shed.position.set(x - 6, y + 3.5, z + 19);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(21, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x4d5560 }));
-    roof.position.set(x - 6, y + 7.2, z + 19);
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 6, 14), new THREE.MeshStandardMaterial({ color: 0xc23b22, roughness: 0.6 }));
-    tank.position.set(x + 15, y + 3, z + 18);
-    for (const o of [shed, roof, tank]) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-      g.add(o);
-    }
+    lo.visible = false;
+    g.add(hi, lo);
+    this.props.push({ hi, lo, at: new THREE.Vector3(x, 0, z) });
     return g;
   }
 
-  private buildPlant(): THREE.Group {
-    const g = new THREE.Group();
-    const t = this.world.terrain;
-    const { x, z } = LAYOUT.stockNode;
-    const y = t.heightAt(x, z);
-    const steel = new THREE.MeshStandardMaterial({ color: 0x7b8088, roughness: 0.5, metalness: 0.6 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(12, 14, 12), new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.7 }));
-    body.position.set(x + 4, y + 7, z - 12);
-    const hopper = new THREE.Mesh(new THREE.CylinderGeometry(5, 2, 4, 10), steel);
-    hopper.position.set(x - 5, y + 3, z - 4);
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 24), new THREE.MeshStandardMaterial({ color: 0x222222 }));
-    belt.position.set(x + 4, y + 8, z + 2);
-    belt.rotation.x = -0.28;
-    for (const o of [body, hopper, belt]) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-      g.add(o);
+  /** Triangle counts for the stats overlay and tests. */
+  detailStats(): { terrain: number; vehicles: number; vehiclesHigh: number; scene: number } {
+    let vehicles = 0;
+    let vehiclesHigh = 0;
+    for (const v of this.vehicleViews.values()) {
+      vehicles += v.highDetail ? v.triangles.hi : v.triangles.lo;
+      if (v.highDetail) vehiclesHigh++;
     }
-    return g;
+    return { terrain: this.terrain.triangles, vehicles, vehiclesHigh, scene: triangleCount(this.scene) };
   }
 
   private emit(kind: string, x: number, y: number, z: number, n: number, mat?: Mat): void {
@@ -302,7 +332,14 @@ export class GameView {
   update(dt: number): void {
     const w = this.world;
     const t = w.terrain;
-    this.terrain.update(8);
+    const cp = this.camera.position;
+    this.terrain.update(8, cp.x, cp.z);
+    this.updateTrees();
+    for (const p of this.props) {
+      const far = Math.hypot(p.at.x - cp.x, p.at.z - cp.z) > this.quality.propLod;
+      p.hi.visible = !far;
+      p.lo.visible = far;
+    }
     // Snow cover and wet look
     const wet = t.averageWet();
     if (Math.abs(w.weather.snowCover - this.lastSnow) > 0.08) {
@@ -323,7 +360,7 @@ export class GameView {
         this.addVehicleView(v);
         view = this.vehicleViews.get(v.id)!;
       }
-      view.update(v, dt);
+      view.update(v, dt, Math.hypot(v.x - cp.x, v.y - cp.y, v.z - cp.z), this.quality.vehicleLod);
     }
     const p = w.player;
     this.player.position.set(p.x, p.y, p.z);

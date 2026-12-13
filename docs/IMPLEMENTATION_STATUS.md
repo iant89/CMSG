@@ -48,8 +48,9 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 |---|---|
 | WebGPU check + compatibility message | ✅ (WebGPU renderer; explicit WebGL 2 fallback). The WebGPU backend itself could not be run in the dev sandbox; see KNOWN_ISSUES. |
 | Graphics quality presets, dynamic resolution, particle scaling | ✅ |
+| Model LOD | ✅ Every machine has a detailed model (rounded panels, track shoes, tyre tread, live hydraulic rams, rails, lights) and a simple far model; trees, plant and shop also switch detail by distance. Switch distances come from the quality preset (low 35 m, medium 80 m, high 160 m for machines). |
 | PBR materials, shadows, fog | 🟡 standard PBR + shadow map + exponential fog; no AO, volumetric fog or water |
-| Terrain LOD, occlusion culling, streaming | ❌ chunking + frustum culling only |
+| Terrain LOD, occlusion culling, streaming | 🟡 Terrain chunks near the camera render at 2x grid resolution per axis (4x triangles, smoothed with micro relief, crack-free borders); far chunks use the sim grid. No occlusion culling or streaming. |
 | Ground deformation, ruts, drainage | ❌ (slope stability: partial, angle-of-repose slumping) |
 | Heavy-equipment categories: rope shovel, scraper, water truck, drill, compactor, ATD, underground fleet | ❌ |
 | Underground mine, ventilation, gas monitoring | ❌ |
