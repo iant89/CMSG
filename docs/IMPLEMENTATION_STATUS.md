@@ -50,7 +50,8 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | Graphics quality presets, dynamic resolution, particle scaling | ✅ |
 | Model LOD | ✅ Every machine has a detailed model (rounded panels, track shoes, tyre tread, live hydraulic rams, rails, lights) and a simple far model; trees, plant and shop also switch detail by distance. Switch distances come from the quality preset (low 35 m, medium 80 m, high 160 m for machines). |
 | PBR materials, shadows, fog | 🟡 standard PBR + shadow map + exponential fog; no AO, volumetric fog or water |
-| Terrain LOD, occlusion culling, streaming | 🟡 Terrain chunks near the camera render at 2x grid resolution per axis (4x triangles, smoothed with micro relief, crack-free borders); far chunks use the sim grid. No occlusion culling or streaming. |
+| Terrain LOD, occlusion culling, streaming | 🟡 Three terrain rings: near the camera 3-4x grid resolution per axis (up to 16x triangles), a middle ring at 2-3x, far chunks at the sim grid (distances per quality tier in `QUALITY`). Sub-vertices are smoothed, cut faces get blocky relief, borders are crack-free. No occlusion culling or streaming. |
+| Terrain materials | ✅ Per-pixel strata shader (`src/render/terrainMaterial.ts`): each pixel picks its layer from its height against the remembered stratum tops, so highwalls show every seam. CC0 Poly Haven textures packed into two WebP maps (sources in `public/textures/terrain/SOURCES.md`), triplanar, banded glossy coal, bedded sandstone/shale/limestone, bump on medium/high, 512 px and no bump on low. Snow and wetness are shader uniforms. |
 | Ground deformation, ruts, drainage | ❌ (slope stability: partial, angle-of-repose slumping) |
 | Heavy-equipment categories: rope shovel, scraper, water truck, drill, compactor, ATD, underground fleet | ❌ |
 | Underground mine, ventilation, gas monitoring | ❌ |

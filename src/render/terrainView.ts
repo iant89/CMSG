@@ -1,33 +1,47 @@
 import * as THREE from "three/webgpu";
 import { L_SPOIL, MATERIALS } from "../sim/materials";
-import type { Terrain } from "../sim/terrain";
+import { TERRAIN_FLOOR, type Terrain } from "../sim/terrain";
+import { createTerrainMaterial, loadTerrainTextures, type TerrainMaterialHandles } from "./terrainMaterial";
 import { valueNoise } from "../sim/rng";
 
 /**
  * Chunked terrain meshes with distance LOD.
  *
- * Chunks near the camera are rendered at `subdiv` x the simulation grid on each axis (4x the
- * triangles at subdiv 2). New vertices are placed with a clamped Catmull-Rom surface plus a
- * little micro relief, so cut faces, berms and ruts read as rounded ground rather than facets.
- * Distant chunks use the plain simulation grid. Vertices on chunk borders are interpolated
- * linearly along the border, which is exactly what a coarse neighbour draws, so detail levels
- * meet without cracks. Excavation marks chunks dirty and only those are rebuilt.
+ * Three detail levels: chunks within `nearDistance` of the camera use `nearSubdiv` x the
+ * simulation grid on each axis, chunks within `detailDistance` use `subdiv` x, the rest the plain
+ * grid. New vertices are placed with a clamped Catmull-Rom surface plus micro relief that grows
+ * on steep cut faces, so faces read as rough broken rock rather than facets. Vertices on chunk
+ * borders are interpolated linearly along the border, which is exactly what a coarser neighbour
+ * draws, so detail levels meet without cracks. Excavation marks chunks dirty and only those are
+ * rebuilt.
+ *
+ * Colour comes from the shader in terrainMaterial.ts, which picks the stratum at each pixel's
+ * height from per-vertex stratum tops. Those tops are the *original* geology: once a layer is dug
+ * away the sim collapses its top onto the new surface, so the view remembers the last intact
+ * value (and fills from the nearest intact vertex after a load). That is what lets a highwall
+ * show its seams.
  */
 export class TerrainView {
   readonly group = new THREE.Group();
-  readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  material: THREE.MeshStandardNodeMaterial;
+  private handles: TerrainMaterialHandles;
   private chunks: (THREE.Mesh | null)[] = [];
   private level: Uint8Array;
   private tmp = new THREE.Color();
   private colorCache = MATERIALS.map((m) => new THREE.Color(m.color));
-  private roadColor = new THREE.Color(0x8a857b);
-  private snowColor = new THREE.Color(0xeef2f6);
   private indexCache = new Map<string, THREE.BufferAttribute>();
-  snow = 0;
-  /** Subdivision used near the camera (1 disables terrain detail). */
+  /** Remembered stratum tops (original geology) for layers 0..6, per simulation vertex. */
+  private geo: Float32Array[];
+  private texKey = "";
+  private texLoad = 0;
+  /** Subdivision used in the middle ring (1 disables terrain detail). */
   subdiv = 2;
-  /** Chunks whose nearest point is within this many metres use the detailed level. */
+  /** Subdivision used close to the camera. */
+  nearSubdiv = 4;
+  /** Chunks whose nearest point is within this many metres use `subdiv`. */
   detailDistance = 120;
+  /** Chunks whose nearest point is within this many metres use `nearSubdiv`. */
+  nearDistance = 40;
   private camX = 0;
   private camZ = 0;
 
@@ -35,13 +49,55 @@ export class TerrainView {
     const n = t.chunksPerSide * t.chunksPerSide;
     this.chunks = new Array(n).fill(null);
     this.level = new Uint8Array(n);
+    this.geo = Array.from({ length: L_SPOIL }, () => new Float32Array(t.N * t.N));
+    this.resetGeology();
+    this.handles = createTerrainMaterial(null, { noise: true });
+    this.material = this.handles.material;
     for (let i = 0; i < n; i++) this.build(i, 1);
     t.dirty.clear();
   }
 
+  set snow(v: number) {
+    this.handles.snow.value = v;
+  }
+  get snow(): number {
+    return this.handles.snow.value;
+  }
+  /** Average surface wetness 0..1 (gloss and darkening). */
+  setWet(v: number): void {
+    this.handles.wet.value = v;
+  }
+
+  /**
+   * Choose texture resolution and shader features for a quality tier. Textures load in the
+   * background; until then the untextured shader (same strata and bedding) is used.
+   */
+  setTextureQuality(size: 512 | 1024, bump: boolean, noise: boolean): void {
+    const key = `${size}/${bump}/${noise}`;
+    if (key === this.texKey) return;
+    this.texKey = key;
+    const ticket = ++this.texLoad;
+    loadTerrainTextures(size, bump)
+      .then((tex) => {
+        if (ticket !== this.texLoad) return;
+        this.swapMaterial(createTerrainMaterial(tex, { noise }));
+      })
+      .catch((e) => console.warn("Terrain textures failed to load; using untextured terrain.", e));
+  }
+
+  private swapMaterial(h: TerrainMaterialHandles): void {
+    h.snow.value = this.handles.snow.value;
+    h.wet.value = this.handles.wet.value;
+    const old = this.material;
+    this.handles = h;
+    this.material = h.material;
+    for (const m of this.chunks) if (m) m.material = h.material;
+    old.dispose();
+  }
+
   /** Detail level a chunk should have for the current camera position. */
   private wantLevel(id: number): number {
-    if (this.subdiv <= 1) return 1;
+    if (this.subdiv <= 1 && this.nearSubdiv <= 1) return 1;
     const t = this.t;
     const size = t.chunkCells * t.C;
     const cx = id % t.chunksPerSide;
@@ -50,7 +106,9 @@ export class TerrainView {
     const z0 = cz * size - t.half;
     const dx = Math.max(x0 - this.camX, 0, this.camX - (x0 + size));
     const dz = Math.max(z0 - this.camZ, 0, this.camZ - (z0 + size));
-    return Math.hypot(dx, dz) < this.detailDistance ? this.subdiv : 1;
+    const d = Math.hypot(dx, dz);
+    if (d < this.nearDistance) return Math.max(this.nearSubdiv, this.subdiv, 1);
+    return d < this.detailDistance ? Math.max(this.subdiv, 1) : 1;
   }
 
   /**
@@ -115,17 +173,91 @@ export class TerrainView {
     return a;
   }
 
-  /** Base colour of a simulation vertex (material, variation, road, mud), without snow. */
-  private baseColor(ix: number, iz: number, out: THREE.Color): THREE.Color {
+  /**
+   * Rebuild the remembered geology for the whole map from the current columns: intact stratum
+   * tops are taken as they are, dug-away ones are filled from the nearest intact vertex. Used at
+   * start and after loading a save.
+   */
+  resetGeology(): void {
     const t = this.t;
-    const i = t.idx(ix, iz);
-    out.copy(this.colorCache[t.surfaceMaterial(i)]!);
-    const n = 0.82 + 0.36 * valueNoise(ix * 0.35, iz * 0.35, 5) * 0.5 + 0.18 * valueNoise(ix * 1.3, iz * 1.3, 9);
-    out.multiplyScalar(n);
-    if (t.road[i]) out.lerp(this.roadColor, 0.8);
-    const w = t.wet[i]!;
-    if (w > 0.6 && !t.road[i]) out.multiplyScalar(1 - (w - 0.6) * 0.5);
-    return out;
+    const N = t.N;
+    const n = N * N;
+    const top = topLayers(t);
+    const dist = new Float32Array(n);
+    const D = Math.SQRT2;
+    for (let l = 0; l < L_SPOIL; l++) {
+      const g = this.geo[l]!;
+      const src = t.tops[l]!;
+      for (let i = 0; i < n; i++) {
+        if (intact(top[i]!, l)) {
+          g[i] = src[i]!;
+          dist[i] = 0;
+        } else {
+          g[i] = src[i]!;
+          dist[i] = Infinity;
+        }
+      }
+      // Two-pass chamfer propagation of the nearest intact value.
+      const relax = (i: number, j: number, c: number) => {
+        const dj = dist[j]! + c;
+        if (dj < dist[i]!) {
+          dist[i] = dj;
+          g[i] = g[j]!;
+        }
+      };
+      for (let z = 0; z < N; z++)
+        for (let x = 0; x < N; x++) {
+          const i = z * N + x;
+          if (x > 0) relax(i, i - 1, 1);
+          if (z > 0) {
+            relax(i, i - N, 1);
+            if (x > 0) relax(i, i - N - 1, D);
+            if (x < N - 1) relax(i, i - N + 1, D);
+          }
+        }
+      for (let z = N - 1; z >= 0; z--)
+        for (let x = N - 1; x >= 0; x--) {
+          const i = z * N + x;
+          if (x < N - 1) relax(i, i + 1, 1);
+          if (z < N - 1) {
+            relax(i, i + N, 1);
+            if (x < N - 1) relax(i, i + N + 1, D);
+            if (x > 0) relax(i, i + N - 1, D);
+          }
+        }
+    }
+    for (let i = 0; i < n; i++) this.settleGeology(i);
+  }
+
+  /** Update remembered geology for one vertex after the columns changed. */
+  private touchGeology(i: number, top: number): void {
+    const t = this.t;
+    for (let l = 0; l < L_SPOIL; l++) if (intact(top, l)) this.geo[l]![i] = t.tops[l]![i]!;
+    this.settleGeology(i);
+  }
+
+  /** Keep remembered tops at or above the real ones (material that is there stays visible) and in order. */
+  private settleGeology(i: number): void {
+    const t = this.t;
+    let prev = -Infinity;
+    for (let l = 0; l < L_SPOIL; l++) {
+      const g = this.geo[l]!;
+      const v = Math.max(g[i]!, t.tops[l]![i]!, prev);
+      g[i] = v;
+      prev = v;
+    }
+  }
+
+  /** Spoil tint (linear) and texture mix for a simulation vertex. */
+  private spoilLook(i: number, ix: number, iz: number, out: THREE.Color): { rock: number; coal: number } {
+    const t = this.t;
+    const m = t.spoilMat[i]!;
+    out.copy(this.colorCache[m]!);
+    // Spoil textures already carry the material's grain; keep only gentle tone variation.
+    out.multiplyScalar(0.8 + 0.18 * valueNoise(ix * 0.35, iz * 0.35, 5));
+    const cls = MATERIALS[m]!.cls;
+    if (cls === "aggregate") out.multiplyScalar(0.85);
+    return { rock: cls === "rock" ? 1 : 0, coal: cls === "coal" ? 1 : 0 };
   }
 
   /**
@@ -157,7 +289,16 @@ export class TerrainView {
     const lo = Math.min(a, b, c, d);
     const hi = Math.max(a, b, c, d);
     h = Math.max(lo, Math.min(hi, h));
-    if (!t.road[i]) h += (valueNoise(gx * 0.9, gz * 0.9, 13) - 0.5) * 0.08;
+    if (!t.road[i]) {
+      // Relief in world units (independent of S). Steep cells (cut faces) get blocky, larger
+      // relief so highwalls look broken rather than smooth; gentle ground stays near smooth.
+      const wx = ix + tx;
+      const wz = iz + tz;
+      const steep = Math.min(1, (hi - lo) / (t.C * 2.5));
+      const amp = 0.04 + 0.3 * steep;
+      const r = valueNoise(wx * 1.8, wz * 1.8, 13) - 0.5 + (valueNoise(wx * 4.1, wz * 4.1, 29) - 0.5) * 0.5 * steep;
+      h = Math.max(lo - 0.05, Math.min(hi + 0.05, h + r * amp));
+    }
     return h;
   }
 
@@ -176,10 +317,14 @@ export class TerrainView {
     let geo: THREE.BufferGeometry;
     if (!mesh || this.level[id] !== S) {
       if (mesh) mesh.geometry.dispose();
+      const nv = nx * nz;
       geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(nx * nz * 3), 3));
-      geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(nx * nz * 3), 3));
-      geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(nx * nz * 3), 3));
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+      geo.setAttribute("geoA", new THREE.BufferAttribute(new Float32Array(nv * 4), 4));
+      geo.setAttribute("geoB", new THREE.BufferAttribute(new Float32Array(nv * 4), 4));
+      geo.setAttribute("surf", new THREE.BufferAttribute(new Float32Array(nv * 4), 4));
       geo.setIndex(this.indices(nx, nz));
       if (!mesh) {
         mesh = new THREE.Mesh(geo, this.material);
@@ -194,25 +339,40 @@ export class TerrainView {
     const pos = geo.getAttribute("position") as THREE.BufferAttribute;
     const nor = geo.getAttribute("normal") as THREE.BufferAttribute;
     const col = geo.getAttribute("color") as THREE.BufferAttribute;
+    const gA = geo.getAttribute("geoA") as THREE.BufferAttribute;
+    const gB = geo.getAttribute("geoB") as THREE.BufferAttribute;
+    const sf = geo.getAttribute("surf") as THREE.BufferAttribute;
     // Heights with a one-vertex apron for normals.
     const ax = nx + 2;
     const hs = new Float32Array(ax * (nz + 2));
     const gx0 = x0 * S;
     const gz0 = z0 * S;
     for (let z = -1; z <= nz; z++) for (let x = -1; x <= nx; x++) hs[(z + 1) * ax + x + 1] = this.fineHeight(gx0 + x, gz0 + z, S);
-    // Corner colours of the simulation cells this chunk covers.
+    // Per simulation corner: 16 floats (spoil tint rgb, geology 7, spoil depth, road, wet, rock, coal, pad).
     const cw = cnx + 1;
-    const cc = new Float32Array(cw * (cnz + 1) * 3);
+    const K = 16;
+    const cc = new Float32Array(cw * (cnz + 1) * K);
+    const N = t.N;
     for (let z = 0; z <= cnz; z++)
       for (let x = 0; x <= cnx; x++) {
-        const c = this.baseColor(x0 + x, z0 + z, this.tmp);
-        const o = (z * cw + x) * 3;
-        cc[o] = c.r;
-        cc[o + 1] = c.g;
-        cc[o + 2] = c.b;
+        const ix = x0 + x;
+        const iz = z0 + z;
+        const i = iz * N + ix;
+        this.touchGeology(i, topLayer(t, i));
+        const look = this.spoilLook(i, ix, iz, this.tmp);
+        const o = (z * cw + x) * K;
+        cc[o] = this.tmp.r;
+        cc[o + 1] = this.tmp.g;
+        cc[o + 2] = this.tmp.b;
+        for (let l = 0; l < L_SPOIL; l++) cc[o + 3 + l] = this.geo[l]![i]!;
+        cc[o + 10] = t.tops[L_SPOIL]![i]! - t.tops[L_SPOIL - 1]![i]!;
+        cc[o + 11] = t.road[i]!;
+        cc[o + 12] = t.wet[i]!;
+        cc[o + 13] = look.rock;
+        cc[o + 14] = look.coal;
       }
     const step = t.C / S;
-    const snowy = this.snow > 0.02;
+    const v = new Float32Array(K);
     for (let z = 0; z < nz; z++) {
       for (let x = 0; x < nx; x++) {
         const k = z * nx + x;
@@ -223,44 +383,66 @@ export class TerrainView {
         const nzv = (hs[hi - ax]! - hs[hi + ax]!) / (2 * step);
         const inv = 1 / Math.hypot(nxv, 1, nzv);
         nor.setXYZ(k, nxv * inv, inv, nzv * inv);
-        // Colour: bilinear blend of cell corners, with fine grain on sub-vertices.
+        // Bilinear blend of the cell's corner data.
         const fx = x / S;
         const fz = z / S;
         const ix = Math.min(cnx - 1, Math.floor(fx));
         const iz = Math.min(cnz - 1, Math.floor(fz));
         const tx = fx - ix;
         const tz = fz - iz;
-        const o00 = (iz * cw + ix) * 3;
-        const o10 = o00 + 3;
-        const o01 = o00 + cw * 3;
-        const o11 = o01 + 3;
-        let r = 0;
-        let g = 0;
-        let b = 0;
+        const o00 = (iz * cw + ix) * K;
+        const o10 = o00 + K;
+        const o01 = o00 + cw * K;
+        const o11 = o01 + K;
         const w00 = (1 - tx) * (1 - tz);
         const w10 = tx * (1 - tz);
         const w01 = (1 - tx) * tz;
         const w11 = tx * tz;
-        r = cc[o00]! * w00 + cc[o10]! * w10 + cc[o01]! * w01 + cc[o11]! * w11;
-        g = cc[o00 + 1]! * w00 + cc[o10 + 1]! * w10 + cc[o01 + 1]! * w01 + cc[o11 + 1]! * w11;
-        b = cc[o00 + 2]! * w00 + cc[o10 + 2]! * w10 + cc[o01 + 2]! * w01 + cc[o11 + 2]! * w11;
-        const c = this.tmp.setRGB(r, g, b);
-        if (S > 1 && (x % S !== 0 || z % S !== 0)) c.multiplyScalar(0.93 + 0.14 * valueNoise((gx0 + x) * 0.7, (gz0 + z) * 0.7, 21));
-        if (snowy) c.lerp(this.snowColor, Math.min(1, this.snow * Math.max(0, (inv - 0.72) * 4)));
-        col.setXYZ(k, c.r, c.g, c.b);
+        for (let j = 0; j < 15; j++) v[j] = cc[o00 + j]! * w00 + cc[o10 + j]! * w10 + cc[o01 + j]! * w01 + cc[o11 + j]! * w11;
+        col.setXYZ(k, v[0]!, v[1]!, v[2]!);
+        gA.setXYZW(k, v[3]!, v[4]!, v[5]!, v[6]!);
+        gB.setXYZW(k, v[7]!, v[8]!, v[9]!, v[10]!);
+        sf.setXYZW(k, v[11]!, v[12]!, v[13]!, v[14]!);
       }
     }
-    pos.needsUpdate = true;
-    nor.needsUpdate = true;
-    col.needsUpdate = true;
+    for (const a of [pos, nor, col, gA, gB, sf]) a.needsUpdate = true;
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
   }
 
-  /** Rebuild every chunk's colours (wetness changes etc.). */
+  /** Rebuild every chunk (wetness changes etc.). */
   refreshAll(): void {
     for (let i = 0; i < this.chunks.length; i++) this.t.dirty.add(i);
   }
+
+  /** The whole terrain was replaced (save loaded): rebuild remembered geology and every chunk. */
+  reload(): void {
+    this.resetGeology();
+    this.refreshAll();
+  }
+}
+
+/** Highest stratum (0..6) at vertex i that still has thickness, or -1. */
+function topLayer(t: Terrain, i: number): number {
+  for (let l = L_SPOIL - 1; l >= 0; l--) {
+    const bottom = l > 0 ? t.tops[l - 1]![i]! : TERRAIN_FLOOR;
+    if (t.tops[l]![i]! - bottom > 0.02) return l;
+  }
+  return -1;
+}
+
+function topLayers(t: Terrain): Int8Array {
+  const out = new Int8Array(t.N * t.N);
+  for (let i = 0; i < out.length; i++) out[i] = topLayer(t, i);
+  return out;
+}
+
+/**
+ * Whether stratum top `l` is still where geology put it: true if any stratum above it remains,
+ * or (for topsoil, which has nothing above) if topsoil itself remains.
+ */
+function intact(top: number, l: number): boolean {
+  return top > l || (l === L_SPOIL - 1 && top === l);
 }
 
 /** Catmull-Rom interpolation between p1 and p2. */

@@ -10,6 +10,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 | Type | Item | Status | Opened | Done | Why / notes | PR |
 |---|---|---|---|---|---|---|
+| enhancement | Terrain should look like its material: coal like coal, dirt like dirt, layered highwalls; more polygons; better textures | done, unverified | 2026-12-13 | 2026-12-13 | Per-pixel strata shader + CC0 Poly Haven textures; terrain tris ~2.7x on high (295k to 790k), 3 LOD rings. Needs real-device perf check, especially medium on phones. | #16 |
 | bug | Auto excavator stops after ~35 min, and at "Face exhausted"/mined out | done, unverified | 2026-12-13 | 2026-12-13 | Cause 1: in the dump phase the bucket could not curl to the dump angle when a truck was parked close/skewed, and the tip test was too strict, so it hung forever (swingTo had the same no-timeout issue). Cause 2: only 3 rows x 10 m were ever planned. Now: dump over the whole bed, raise the arm until it can tip, timeouts, 4 rows x 2 blocks joined by a north lane (waypoints), wall/wedge watchdog. Pit floor only spans z 5..50, so rows south of z=6 do not exist. Long-run test shovel-longrun.test.ts. Whole pit is mined out after ~110 sim-min. Truck jams (below) still stop the full haul cycle after ~45 min. | this PR |
 | enhancement | Excavator dig area runs out after ~150 sim-min (5 strips, ~1850 m3), then trucks wait | open | 2026-12-13 | | Needs more planned faces (a second bench level, or the area the bay uses once the strips are done). | |
 | wrong-behavior | Excavator tipped back and forth with the boom over the truck instead of centring over the bed | done, unverified | 2026-12-13 | 2026-12-13 | PR 13 fixed the dump hang; with trucks now standing square in the stance the bucket tips with median 0.2 m from bed centre (was 0.45), no back-and-forth, dump phase 12.6 s (was 18 s). | #17 |
@@ -37,6 +38,8 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 ## Notes to future sessions
 
+- Terrain colour comes from `src/render/terrainMaterial.ts` (TSL). Per-vertex attributes `geoA`/`geoB` carry the 7 stratum tops; `TerrainView` remembers original tops after digging (sim collapses them). Texture channels: R rock, G dirt, B coal, A grass; sources and the packing script are in `public/textures/terrain/SOURCES.md`. Only use CC0 textures.
+- Before/after screenshots: dig a box east of the pit (x 38..62, z -2..22) down to the coal with `excavateColumn` in the page, then place the camera; the start pit has no tall walls.
 - Loading bay (PR #17): `src/sim/bay.ts` holds the pure geometry (stance, in-lane z 42, exit lane z 33, hook, exit turn). Truck states `bayIn` -> `bayQueue` -> `bayReverse` -> `loading` -> `toDump` (exit path joined to the road). The excavator sets `release` before moving to a new strip so the loaded truck leaves first, and `done` when every face is dug. Strip x positions and station z range live in ai.ts (`STRIP_X`, `STATION_Z0/Z1`); the bay needs ~14 m east of the stance for the exit turn, so strips cannot go further east than x -34.
 - Spoil dump: trucks pull past the road end and back round to tip beside the road (`tipFwd`/`tipReverse`); tipping at the road end buries it and routes then report NO ROUTE.
 
