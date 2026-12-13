@@ -1,3 +1,4 @@
+import type { Terrain } from "./terrain";
 import { LAYOUT } from "./generate";
 import type { RoadNetwork, Route } from "./roads";
 import { L_LIMESTONE, MATERIALS, Mat, MAT_COUNT, newVolumes, totalVolume, mass } from "./materials";
@@ -230,6 +231,17 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
     case "loading": {
       v.msg = "Waiting for excavator";
       cmd.brake = 1;
+      // The shovel may have moved to a new face: follow it.
+      const spot = loadSpot(env);
+      const shovel = env.vehicles.find((o) => o.spec.code === "EX-350" && o.mode === "auto");
+      const moving = !!shovel && (shovel.ai as ShovelAI | null)?.phase === "relocate";
+      if (moving) break; // wait for the shovel to settle before positioning
+      if (spot && Math.hypot(spot.x - v.x, spot.z - v.z) > 2.6) {
+        ai.route = { nodeIds: [], pts: line(v.x, v.z, spot.x, spot.z), length: 0 };
+        ai.idx = 0;
+        ai.state = "toSpot";
+        break;
+      }
       const full = totalVolume(v.load) >= v.spec.capacity * 0.93;
       if (full || (ai.timer > 300 && totalVolume(v.load) > 2)) {
         const coalFrac = v.load[Mat.Coal]! / Math.max(1e-6, totalVolume(v.load));
@@ -307,10 +319,13 @@ export function dumpLoad(v: Vehicle, env: Env, ai: TruckAI | null, dt: number): 
     const part = v.load[i]! * f;
     if (part <= 0) continue;
     v.load[i]! -= part;
-    if (i === Mat.Coal && nearStock) {
-      const tons = (part * MATERIALS[Mat.Coal]!.density) / 1000;
-      env.stats.coalDeliveredT += tons;
-      env.stats.cash += tons * 85;
+    if (nearStock) {
+      // Receiving hopper: coal is delivered; any rock or soil mixed in is rejected as plant waste.
+      if (i === Mat.Coal) {
+        const tons = (part * MATERIALS[Mat.Coal]!.density) / 1000;
+        env.stats.coalDeliveredT += tons;
+        env.stats.cash += tons * 85;
+      } else env.stats.spoilDumpedM3 += part;
       env.fx("coal", bx, t.heightAt(bx, bz) + 1, bz, 1);
     } else {
       t.deposit(bx, bz, part, i as Mat, 2.2 + Math.cbrt(vol) * 0.5);
@@ -328,7 +343,7 @@ export function dumpLoad(v: Vehicle, env: Env, ai: TruckAI | null, dt: number): 
 // ---------------------------------------------------------------------------------------------
 // Shovel operator (excavator). Plans dig / swing / dump cycles through inverse kinematics.
 // ---------------------------------------------------------------------------------------------
-export type ShovelPhase = "pick" | "reach" | "plunge" | "drag" | "lift" | "swingTo" | "dump" | "swingBack" | "advance";
+export type ShovelPhase = "pick" | "reach" | "plunge" | "drag" | "lift" | "swingTo" | "dump" | "swingBack" | "relocate";
 
 export interface ShovelAI {
   phase: ShovelPhase;
@@ -341,8 +356,13 @@ export interface ShovelAI {
   prevTip: { x: number; y: number; z: number };
   cycles: number;
   waiting: boolean;
+  /** Where the shovel is relocating to (next dig station). */
+  stx: number;
+  stz: number;
+  /** Consecutive dig passes that picked up (almost) nothing. */
+  fail: number;
 }
-export const newShovelAI = (): ShovelAI => ({ phase: "pick", tx: 0, tz: 0, tipY: 0, surf: 0, drag: 0, t: 0, prevTip: { x: 0, y: 0, z: 0 }, cycles: 0, waiting: false });
+export const newShovelAI = (): ShovelAI => ({ phase: "pick", tx: 0, tz: 0, tipY: 0, surf: 0, drag: 0, t: 0, prevTip: { x: 0, y: 0, z: 0 }, cycles: 0, waiting: false, stx: 0, stz: 0, fail: 0 });
 
 function moveTo(cur: number, target: number, rate: number, dt: number): { v: number; done: boolean; u: number } {
   const e = target - cur;
@@ -391,7 +411,7 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       let bx = 0;
       let bz = 0;
       for (let a = -0.5; a <= 0.5; a += 0.1) {
-        for (let r = 5.0; r <= 7.6; r += 0.65) {
+        for (let r = 6.2; r <= 7.6; r += 0.4) {
           const x = v.x + Math.sin(v.yaw + a) * r;
           const z = v.z + Math.cos(v.yaw + a) * r;
           const i = t.nearestIndex(x, z);
@@ -406,15 +426,21 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
           }
         }
       }
-      if (bestScore <= 0 && v.x < -62) {
-        v.msg = "Face exhausted - reposition excavator";
-        ai.t = 0;
-        break;
-      }
+      if (ai.fail >= 2) bestScore = 0;
       if (bestScore <= 0) {
-        ai.phase = "advance";
+        ai.fail = 0;
+        // Face is mined out: move to the next dig station (along the face, then to the next row).
+        const next = nextStation(v, t);
+        if (!next) {
+          v.msg = "Dig area mined out - reposition excavator";
+          ai.t = 0;
+          break;
+        }
+        ai.stx = next.x;
+        ai.stz = next.z;
+        ai.phase = "relocate";
         ai.t = 0;
-        v.msg = "Advancing face";
+        v.msg = "Relocating to new face";
         break;
       }
       const i = t.nearestIndex(bx, bz);
@@ -452,6 +478,7 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       const pz = v.z + (dirz / L) * r;
       armToward(v, env, px, ai.tipY + ai.drag * 0.4, pz, -1.25 - ai.drag * 1.0, d.swing, dt);
       if (ai.drag >= 1 || d.loadVol >= cap - 0.05) {
+        ai.fail = d.loadVol < 0.4 ? ai.fail + 1 : 0;
         ai.phase = "lift";
         ai.t = 0;
       }
@@ -492,6 +519,16 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
     }
     case "dump": {
       const truck = loadingTruck(v, env);
+      // The truck moved (or was never reachable from this pose): re-aim over its bed before tipping.
+      if (truck) {
+        const [tfx, tfz] = fwdOf(truck.yaw);
+        const off = Math.hypot(tip0.x - (truck.x - tfx * truck.spec.halfL * 0.3), tip0.z - (truck.z - tfz * truck.spec.halfL * 0.3));
+        if (off > 2.6 && d.loadVol > 0.02) {
+          ai.phase = "swingTo";
+          ai.t = 0;
+          break;
+        }
+      }
       const dir = v.yaw + d.swing;
       const reach = Math.hypot(tip0.x - v.x, tip0.z - v.z);
       const dumpPose = solveArm(dims, reach - dims.fwd, tip0.y - (v.y + dims.h), 0.2);
@@ -511,12 +548,41 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       if (ok) ai.phase = "pick";
       break;
     }
-    case "advance": {
-      cmd.brake = 0;
-      cmd.throttle = 0.6;
+    case "relocate": {
+      // Tuck the arm and drive the tracks to the next station, then face west.
       armToward(v, env, v.x + Math.sin(v.yaw) * 5, v.y + 2.4, v.z + Math.cos(v.yaw) * 5, -2.0, 0, dt);
-      if (ai.t > 3.2) {
-        ai.phase = "pick";
+      // Change rows along the undug end of the row, then drive to the station.
+      const legRow = Math.abs(v.z - ai.stz) > 1.5 && Math.abs(v.x - ai.stx) > 1.5;
+      const dx = (legRow ? v.x : ai.stx) - v.x;
+      const dz = ai.stz - v.z;
+      const dist = Math.hypot(dx, dz);
+      cmd.brake = 0;
+      if (dist > 1.2) {
+        const err = wrapAngle(Math.atan2(dx, dz) - v.yaw);
+        cmd.steer = clamp(err * 2, -1, 1);
+        cmd.throttle = Math.abs(err) < 0.35 ? Math.min(0.8, 0.15 + dist * 0.3) : 0;
+        if (cmd.throttle === 0) cmd.brake = 1;
+        // Never tram into a hole: if the ground just ahead is a dug pit, stop and give up this move.
+        if (cmd.throttle > 0 && isHole(t, v.x, v.z, v.x + Math.sin(v.yaw) * 3.2, v.z + Math.cos(v.yaw) * 3.2)) {
+          cmd.throttle = 0;
+          cmd.brake = 1;
+          v.msg = "Hole ahead - holding position";
+          ai.phase = "pick";
+          ai.t = 0;
+          ai.fail = 2;
+          break;
+        }
+      } else {
+        cmd.brake = 1;
+        const err = wrapAngle(FACE_YAW - v.yaw);
+        cmd.steer = clamp(err * 2, -1, 1);
+        if (Math.abs(err) < 0.05) {
+          ai.phase = "pick";
+          ai.t = 0;
+        }
+      }
+      if (ai.t > 240) {
+        ai.phase = "pick"; // give up relocating; try digging from here
         ai.t = 0;
       }
       break;
@@ -525,10 +591,36 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
   // Bucket physics (dig / dump) with the bucket as it now stands.
   const tip = diggerTip(v, dims);
   d.loadVol = totalVolume(d.load);
-  bucketStep(env, v, { load: d.load, cap, rate: dims.rate, radius: 1.3, tip, prev: ai.prevTip, open: tip.a3 > DUMP_ANGLE && ai.phase === "dump" && !!loadingTruck(v, env), canDig: ai.phase === "drag" || ai.phase === "plunge" }, dt);
+  bucketStep(env, v, { load: d.load, cap, rate: dims.rate, radius: 1.3, tip, prev: ai.prevTip, open: tip.a3 > DUMP_ANGLE && ai.phase === "dump" && !!loadingTruck(v, env), canDig: ai.phase === "drag" || ai.phase === "plunge", requireTarget: true }, dt);
   d.loadVol = totalVolume(d.load);
   ai.prevTip = { x: tip.x, y: tip.y, z: tip.z };
   stepDrive(v, cmd, env, dt);
+}
+
+/** Excavator faces west so trucks stand on its right (north) side. */
+const FACE_YAW = -Math.PI / 2;
+const ROW_Z = [28.5, 21, 13.5];
+
+/** True when the ground at (x,z) lies well below the ground the machine stands on: a dug hole. */
+export function isHole(t: Terrain, fromX: number, fromZ: number, x: number, z: number): boolean {
+  return t.heightAt(x, z) < t.heightAt(fromX, fromZ) - HOLE_DEPTH;
+}
+const HOLE_DEPTH = 0.9;
+
+/** Next dig station: a short step back along the row, then the next row. Never a station inside a hole. */
+function nextStation(v: Vehicle, t: Terrain): { x: number; z: number } | null {
+  const row = ROW_Z.reduce((best, z, i) => (Math.abs(z - v.z) < Math.abs(ROW_Z[best]! - v.z) ? i : best), 0);
+  const ok = (c: { x: number; z: number }) => !isHole(t, v.x, v.z, c.x, c.z) && !isHole(t, v.x, v.z, c.x + Math.sin(FACE_YAW) * -2, c.z);
+  if (v.x < -26) {
+    // Retreat away from the face: the machine always stands on ground it has not dug.
+    const c = { x: v.x + 3, z: ROW_Z[row]! };
+    if (ok(c)) return c;
+  }
+  if (row + 1 < ROW_Z.length) {
+    const c = { x: -40, z: ROW_Z[row + 1]! };
+    if (ok(c)) return c;
+  }
+  return null;
 }
 
 /** The haul truck currently spotted for loading (stopped near the excavator). */

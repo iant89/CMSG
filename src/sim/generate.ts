@@ -257,6 +257,7 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
   }
   // The pit floor around the load point becomes a working bench: keep coal exposed beside the road.
   t.dirty.clear();
+  t.unstable.clear();
   for (let c = 0; c < t.chunksPerSide * t.chunksPerSide; c++) t.dirty.add(c);
   t.version = 1;
   return { terrain: t, roads };

@@ -13,11 +13,11 @@ describe("autonomous haul cycle", () => {
   it("excavator digs, loads a truck, truck follows roads and dumps", () => {
     const w = new World();
     w.timeScale = 1;
-    const surfaceBefore = w.terrain.heightAt(-37, 29);
+    const surfaceBefore = w.terrain.heightAt(-50, 28.5);
     run(w, 900);
     const ex = w.vehicle("ex1")!;
     expect(w.stats.overburdenM3 + w.stats.coalMinedT).toBeGreaterThan(0);
-    expect(w.terrain.heightAt(-37, 29)).toBeLessThanOrEqual(surfaceBefore);
+    expect(w.terrain.heightAt(-50, 28.5)).toBeLessThanOrEqual(surfaceBefore);
     expect(w.stats.loadsHauled).toBeGreaterThanOrEqual(1);
     const hts = w.vehicles.filter((v) => v.spec.code === "HT-60");
     for (const h of hts) {
@@ -110,6 +110,43 @@ describe("save/load", () => {
     const s = serialize(w);
     s.version = 99;
     expect(() => deserialize(w, s)).toThrow();
+  });
+
+  it("in auto mode every bucket dump lands in a haul truck, not on the ground", () => {
+    const w = new World();
+    w.timeScale = 1;
+    const ex = w.vehicle("ex1")!;
+    const trucks = w.vehicles.filter((v) => v.spec.hauler);
+    const tl = () => trucks.reduce((a, t) => a + t.load.reduce((x, y) => x + y, 0), 0);
+    const bl = () => ex.digger!.load.reduce((x, y) => x + y, 0);
+    let prevB = bl();
+    let prevT = tl();
+    let bucketDropped = 0;
+    let truckGained = 0;
+    for (let i = 0; i < 9000; i++) {
+      w.step(0.1);
+      const b = bl();
+      const t = tl();
+      if (b < prevB - 1e-9) bucketDropped += prevB - b;
+      if (t > prevT + 1e-9) truckGained += t - prevT;
+      prevB = b;
+      prevT = t;
+    }
+    expect(bucketDropped).toBeGreaterThan(10);
+    expect(truckGained).toBeGreaterThan(bucketDropped * 0.95);
+  });
+
+  it("the auto excavator never stands in the hole it is digging", () => {
+    const w = new World();
+    const ref = new World();
+    w.timeScale = 1;
+    const ex = w.vehicle("ex1")!;
+    let worst = 0;
+    for (let i = 0; i < 24000; i++) {
+      w.step(0.1);
+      if (i % 5 === 0) worst = Math.max(worst, ref.terrain.heightAt(ex.x, ex.z) - w.terrain.heightAt(ex.x, ex.z));
+    }
+    expect(worst).toBeLessThan(0.9);
   });
 });
 void stepVehicle;
