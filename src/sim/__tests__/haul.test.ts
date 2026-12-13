@@ -118,7 +118,8 @@ describe("save/load", () => {
     w.timeScale = 1;
     const ex = w.vehicle("ex1")!;
     const trucks = w.vehicles.filter((v) => v.spec.hauler);
-    const tl = () => trucks.reduce((a, t) => a + t.load.reduce((x, y) => x + y, 0), 0);
+    // Per-truck loads: a truck tipping at the dump in the same step must not mask another's gain.
+    const tl = () => trucks.map((t) => t.load.reduce((x, y) => x + y, 0));
     const bl = () => ex.digger!.load.reduce((x, y) => x + y, 0);
     let prevB = bl();
     let prevT = tl();
@@ -129,7 +130,7 @@ describe("save/load", () => {
       const b = bl();
       const t = tl();
       if (b < prevB - 1e-9) bucketDropped += prevB - b;
-      if (t > prevT + 1e-9) truckGained += t - prevT;
+      t.forEach((v, k) => { if (v > prevT[k]! + 1e-9) truckGained += v - prevT[k]!; });
       prevB = b;
       prevT = t;
     }
