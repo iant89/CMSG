@@ -256,7 +256,7 @@ export function tampBed(v: Truck, wx: number, wy: number, wz: number, radius: nu
   const vpm = volPerMetre(s, v.spec.capacity);
   const tipH = wy - (v.y + s.floorY);
   const p = bedLocal(v, s, wx, wz);
-  let budget = 9 * dt;
+  let budget = 20 * dt;
   let moved = 0;
   const donors: number[] = [];
   for (let j = 0; j < BED_NZ; j++) {

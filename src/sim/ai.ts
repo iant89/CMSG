@@ -963,8 +963,9 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       const ang = wrapAngle(Math.atan2(truck.x - v.x, truck.z - v.z) - v.yaw);
       const dist = Math.hypot(truck.x - v.x, truck.z - v.z);
       const [tfx, tfz] = fwdOf(truck.yaw);
-      const bedX = truck.x - tfx * truck.spec.halfL * 0.3;
-      const bedZ = truck.z - tfz * truck.spec.halfL * 0.3;
+      const aim = bedAimOffset(truck, ai.cycles);
+      const bedX = truck.x - tfx * aim;
+      const bedZ = truck.z - tfz * aim;
       const bd = Math.hypot(bedX - v.x, bedZ - v.z);
       const ok = armToward(v, env, v.x + Math.sin(v.yaw + ang) * bd, truck.y + 4.4, v.z + Math.cos(v.yaw + ang) * bd, -2.25, ang, dt);
       void dist;
@@ -982,8 +983,9 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       if (truck) {
         // Keep the bucket centred over the bed: swing, boom and stick servo to the bed centre while the bucket tips.
         const [tfx, tfz] = fwdOf(truck.yaw);
-        const bedX = truck.x - tfx * truck.spec.halfL * 0.3;
-        const bedZ = truck.z - tfz * truck.spec.halfL * 0.3;
+        const aim = bedAimOffset(truck, ai.cycles);
+        const bedX = truck.x - tfx * aim;
+        const bedZ = truck.z - tfz * aim;
         const ang = wrapAngle(Math.atan2(bedX - v.x, bedZ - v.z) - v.yaw);
         const bd = Math.hypot(bedX - v.x, bedZ - v.z);
         const ik = dumpPose(dims, bd - dims.fwd, truck.y + 4.4 - (v.y + dims.h));
@@ -1024,7 +1026,7 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
     case "tamp": {
       const truck = loadingTruck(v, env);
       const s = truck ? BED_SPECS[truck.spec.code] : undefined;
-      if (!truck || !s || ai.tampT > 16 || bedPeak(truck) <= s.rimH + 0.05) {
+      if (!truck || !s || ai.tampT > 10 || bedPeak(truck) <= s.rimH + 0.2) {
         ai.phase = "swingBack";
         break;
       }
@@ -1157,10 +1159,15 @@ function nearSpot(o: Vehicle, ex: Vehicle): boolean {
   return Math.hypot(o.x - bay.sx, o.z - bay.sz) < 5.5;
 }
 
+/** Where along the body (metres behind the truck's origin) the next bucket is dropped: rotates rear, middle, front so heaps spread. */
+function bedAimOffset(truck: Vehicle, n: number): number {
+  return truck.spec.halfL * 0.3 + ((n % 3) - 1) * 1.2;
+}
+
 /** True when the load stands above the walls while the body still has room for more. */
 export function needsLevelling(truck: Vehicle): boolean {
   const s = BED_SPECS[truck.spec.code];
-  return !!s && bedPeak(truck) > s.rimH + 0.2 && totalVolume(truck.load) < truck.spec.capacity - 1;
+  return !!s && bedPeak(truck) > s.rimH + 0.35 && totalVolume(truck.load) < truck.spec.capacity - 1;
 }
 
 /** The haul truck currently spotted for loading (stopped near the excavator). */

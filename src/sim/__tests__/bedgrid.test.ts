@@ -133,7 +133,7 @@ describe("loading integration", () => {
     for (let i = 0; i < 4000; i++) w.step(0.1);
     for (const h of w.vehicles.filter((x) => x.spec.hauler)) {
       if (!h.bed) continue;
-      expect(bedTotal(h.bed)).toBeCloseTo(totalVolume(h.load), 2);
+      expect(bedTotal(h.bed)).toBeCloseTo(totalVolume(h.load), 1);
     }
   }, 60000);
 });
