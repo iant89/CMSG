@@ -10,6 +10,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 | Type | Item | Status | Opened | Done | Why / notes | PR |
 |---|---|---|---|---|---|---|
+| enhancement | Another 5-10x polygons and fine detail on all equipment | done, unverified | 2026-12-13 | 2026-12-13 | New close-up LOD level (~9-10x the near model) on medium/high only, within 15/30 m. Needs a real-device perf check. Truck bed load visuals were left to another thread. | #15 |
 | enhancement | Terrain should look like its material: coal like coal, dirt like dirt, layered highwalls; more polygons; better textures | done, unverified | 2026-12-13 | 2026-12-13 | Per-pixel strata shader + CC0 Poly Haven textures; terrain tris ~2.7x on high (295k to 790k), 3 LOD rings. Needs real-device perf check, especially medium on phones. | #16 |
 | bug | Auto excavator stops after ~35 min, and at "Face exhausted"/mined out | done, unverified | 2026-12-13 | 2026-12-13 | Cause 1: in the dump phase the bucket could not curl to the dump angle when a truck was parked close/skewed, and the tip test was too strict, so it hung forever (swingTo had the same no-timeout issue). Cause 2: only 3 rows x 10 m were ever planned. Now: dump over the whole bed, raise the arm until it can tip, timeouts, 4 rows x 2 blocks joined by a north lane (waypoints), wall/wedge watchdog. Pit floor only spans z 5..50, so rows south of z=6 do not exist. Long-run test shovel-longrun.test.ts. Whole pit is mined out after ~110 sim-min. Truck jams (below) still stop the full haul cycle after ~45 min. | this PR |
 | enhancement | Excavator dig area runs out after ~150 sim-min (5 strips, ~1850 m3), then trucks wait | open | 2026-12-13 | | Needs more planned faces (a second bench level, or the area the bay uses once the strips are done). | |
@@ -47,6 +48,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 - Ian merges PRs himself; do not merge.
 - Models: `src/render/kit.ts` merges parts per material and has a `Ram` helper that keeps hydraulic rams attached each frame. Every machine builder takes `hi` and is built twice for LOD; LOD distances live in `QUALITY` in `view.ts`.
+- Models have three detail levels (`Lod` 0/1/2 in `kit.ts`). Close-up (2) parts live in `src/render/detail.ts`; add them inside `if (k.ultra)` blocks. Builds are deterministic and `withSharedGeometry` reuses merged geometry by kit order, so never make a kit's parts depend on per-vehicle state. Don't dispose shared vehicle geometry.
 - Thread/session model preferences and review process are kept in the coordinator's project memory, not in this repo.
 - `docs/KNOWN_ISSUES.md` holds the technical detail behind several entries above; keep the two consistent.
 - Ian's spoken reports are often about how it feels on a phone. Prefer verifying with `?renderer=webgl` screenshots, and say plainly when something is not verified.
