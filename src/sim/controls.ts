@@ -34,8 +34,18 @@ export function setMode(v: Vehicle, mode: "idle" | "auto"): void {
   if (mode === "auto") {
     if (v.spec.code === "HT-60") {
       const ai = (v.ai as TruckAI | null) ?? newTruckAI();
-      ai.state = "toLoad";
       ai.route = null;
+      ai.idx = 0;
+      ai.timer = 0;
+      ai.stuck = 0;
+      ai.reverse = 0;
+      // Resume sensibly from wherever the player left the truck: a loaded truck delivers first
+      // (coal to the stock yard, anything else to the spoil dump); an empty one heads for the pit.
+      if (totalVolume(v.load) > 1) {
+        const coalFrac = v.load[Mat.Coal]! / Math.max(1e-6, totalVolume(v.load));
+        ai.cargoDest = coalFrac >= 0.5 ? "STOCK" : "DUMP";
+        ai.state = "toDump";
+      } else ai.state = "toLoad";
       v.ai = ai;
     } else v.ai = (v.ai as ShovelAI | null) ?? newShovelAI();
   }
