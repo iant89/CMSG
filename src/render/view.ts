@@ -34,8 +34,8 @@ export interface Quality {
 }
 export const QUALITY: Record<Quality["name"], Quality> = {
   low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 35, vehicleUltra: 0, terrainDetail: 50, terrainSubdiv: 2, treeLod: 35, propLod: 90 },
-  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, vehicleUltra: 22, terrainDetail: 110, terrainSubdiv: 2, treeLod: 70, propLod: 180 },
-  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, vehicleUltra: 45, terrainDetail: 220, terrainSubdiv: 2, treeLod: 140, propLod: 400 },
+  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, vehicleUltra: 15, terrainDetail: 110, terrainSubdiv: 2, treeLod: 70, propLod: 180 },
+  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, vehicleUltra: 30, terrainDetail: 220, terrainSubdiv: 2, treeLod: 140, propLod: 400 },
 };
 
 export type CameraMode = "third" | "first";

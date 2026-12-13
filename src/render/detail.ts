@@ -153,7 +153,6 @@ export function workLight(k: Kit, x: number, y: number, z: number, size: number,
   k.lathe([[0, -r * 0.7], [r * 0.6, -r * 0.65], [r * 0.95, -r * 0.3], [r, r * 0.2], [r * 1.05, r * 0.3], [r * 0.9, r * 0.32]], M.dark, 18, "z", x, y, z);
   k.cyl(r * 0.88, r * 0.88, 0.012, lens, x, y, z + dir * r * 0.3, "z", 18);
   k.add(new THREE.TorusGeometry(r * 0.93, r * 0.07, 6, 20), M.chrome, x, y, z + dir * r * 0.31);
-  k.cyl(r * 0.18, r * 0.18, 0.02, M.chrome, x, y, z + dir * r * 0.33, "z", 8);
   k.box(r * 0.25, r * 1.1, r * 0.25, M.dark, x, y - r * 1.0, z - dir * r * 0.2);
   k.bolt(x + r * 0.2, y - r * 0.7, z - dir * r * 0.2, "x", r * 0.12, M.steel);
   k.hose([[x, y - r * 0.3, z - dir * r * 0.7], [x, y - r * 0.9, z - dir * r * 1.0], [x + r * 0.2, y - r * 1.6, z - dir * r * 0.8]], 0.008, M.rubber, 4);

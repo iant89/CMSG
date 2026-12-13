@@ -506,6 +506,17 @@ const buildExcavator: Builder = (lod) => {
     base.cyl(1.05, 1.1, 0.22, M.dark, 0, 1.05, 0, "y", 32);
     for (const s of [-1, 1]) base.beam([s * 0.5, 0.75, 1.2], [s * 1.1, 0.75, 1.6], 0.3, 0.35, M.dark);
   }
+  if (base.ultra) {
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      base.bolt(Math.cos(a) * 0.98, 1.17, Math.sin(a) * 0.98, "y", 0.025, M.steel);
+    }
+    D.coverPlate(base, [0, 1.1, 0.95], { axis: "y", sign: 1 }, 0.8, 0.35, M.dark);
+    for (const s of [-1, 1] as const) {
+      D.treadStep(base, s * 1.25, 1.12, 1.85, 0.5, 0.3);
+      D.seam(base, [s * 1.1, 1.1, -1.3], [s * 1.1, 1.1, 1.3], M.dark, 0.025);
+    }
+  }
   base.into(root);
 
   const house = new THREE.Group();
@@ -530,6 +541,21 @@ const buildExcavator: Builder = (lod) => {
     hk.box(2.9, 1.0, 0.9, M.dark, 0, 0.7, -2.1);
   }
   cabin(hk, 1.2, 1.5, 1.5, M.yellow, -0.85, 0.25, 0.95);
+  if (hk.ultra) {
+    const top: D.Face = { axis: "y", sign: 1 };
+    D.coverPlate(hk, [0.35, 1.1, -1.2], top, 0.9, 0.9, M.yellow);
+    D.fillerCap(hk, -0.6, 1.1, -0.35, 0.08);
+    D.fillerCap(hk, 1.1, 1.05, 1.55, 0.07);
+    for (const s of [-1, 1] as const) {
+      D.accessDoor(hk, [s * 1.45, 0.62, -1.25], { axis: "x", sign: s }, 0.9, 0.62, M.yellow);
+      D.grille(hk, [s * 1.45, 0.62, -0.45], { axis: "x", sign: s }, 0.5, 0.55, M.dark);
+      hk.add(new THREE.TorusGeometry(0.07, 0.022, 6, 14), M.steel, s * 0.9, 1.3, -2.15);
+      D.workLight(hk, s * 1.2, 1.35, -2.6, 0.13, -1);
+    }
+    D.accessDoor(hk, [1.455, 0.62, 0.95], { axis: "x", sign: 1 }, 1.2, 0.55, M.yellow);
+    D.chevrons(hk, [0, 0.45, -2.63], { axis: "z", sign: -1 }, 2.4, 0.22, 10);
+    D.boltFrame(hk, [0, 0.72, -2.64], { axis: "z", sign: -1 }, 2.6, 0.75, 9, 3, 0.028, M.dark);
+  }
   hk.into(house);
 
   const boom = new THREE.Group();
@@ -549,6 +575,17 @@ const buildExcavator: Builder = (lod) => {
     }
     bk.box(0.3, 0.3, 0.35, M.yellowDark, 0, knee[1] + 0.5, dims.Lb * 0.42);
   } else bk.box(0.7, 0.8, dims.Lb, M.yellow, 0, 0, dims.Lb / 2);
+  if (bk.ultra) {
+    D.hoseRun(bk, [[0, 0.48, 0.5], [0, knee[1] + 0.5, knee[2] - 0.6], [0, knee[1] + 0.48, knee[2] + 0.5], [0, 0.4, dims.Lb - 0.6]], 0.12, 0.032);
+    for (const s of [-1, 1] as const) {
+      D.pinCap(bk, s * 0.36, 0, 0, 0.3, s);
+      D.pinCap(bk, s * 0.32, 0, dims.Lb, 0.26, s);
+      D.seam(bk, [s * 0.305, -0.35, 0.4], [s * 0.305, knee[1] - 0.4, knee[2]], M.yellowDark, 0.025);
+      D.seam(bk, [s * 0.305, knee[1] - 0.4, knee[2]], [s * 0.265, -0.28, dims.Lb - 0.4], M.yellowDark, 0.025);
+    }
+    D.workLight(bk, 0.32, knee[1] + 0.25, knee[2] + 0.2, 0.16, 1);
+    bk.add(new THREE.TorusGeometry(0.08, 0.025, 6, 14), M.steel, 0, knee[1] + 0.47, knee[2] + 0.2);
+  }
   bk.into(boom);
 
   const stick = new THREE.Group();
@@ -562,6 +599,14 @@ const buildExcavator: Builder = (lod) => {
     sk.tube([0.15, 0.33, -0.5], [0.15, 0.33, dims.Ls - 0.3], 0.03, M.dark);
     sk.box(0.35, 0.2, 0.3, M.yellowDark, 0, 0.35, 0.45);
   } else sk.box(0.5, 0.55, dims.Ls, M.yellowDark, 0, 0, dims.Ls / 2);
+  if (sk.ultra) {
+    D.hoseRun(sk, [[0, 0.33, -0.3], [0, 0.32, dims.Ls * 0.5], [0, 0.3, dims.Ls - 0.5]], 0.1, 0.028);
+    D.wearPlate(sk, [0, -0.28, dims.Ls * 0.5], { axis: "y", sign: -1 }, 0.44, dims.Ls * 0.6);
+    for (const s of [-1, 1] as const) {
+      D.pinCap(sk, s * 0.29, 0, dims.Ls, 0.2, s);
+      D.seam(sk, [s * 0.245, 0.25, 0.1], [s * 0.245, 0.25, dims.Ls - 0.2], M.yellow, 0.02);
+    }
+  }
   sk.into(stick);
 
   const bucket = new THREE.Group();
@@ -700,6 +745,49 @@ function buildRigidHauler(lod: Lod): PartView {
     k.rbox(0.8, 0.8, 1.4, M.dark, -1.25, wr + 0.2, 0.0, 0.1);
     lampPair(k, W * 0.3, wr + 0.3, -L / 2 - 0.05, 0.16, true);
   }
+  if (k.ultra) {
+    D.grille(k, [0, (deckY + 0.6) / 2, front + 0.1], { axis: "z", sign: 1 }, 1.7, deckY - 0.85, M.dark);
+    D.treadStep(k, -0.95, deckY + 0.09, deckZ, 1.75, 2.2, M.yellowDark);
+    k.box(W - 0.1, 0.12, 0.025, M.dark, 0, deckY + 0.14, front - 0.03);
+    for (const s of [-1, 1] as const) {
+      // Front suspension struts, radiator side doors, mud flaps, frame bolts, tow hooks, lights.
+      k.cyl(0.17, 0.17, 0.9, M.dark, s * (W / 2 - 0.85), wr + 0.75, fz, "y", 16);
+      k.cyl(0.11, 0.11, 0.6, M.chrome, s * (W / 2 - 0.85), wr + 0.25, fz, "y", 16);
+      D.accessDoor(k, [s * 0.95, deckY * 0.55 + 0.25, deckZ + 0.3], { axis: "x", sign: s }, 1.1, deckY * 0.42, body);
+      k.box(ww * 2 + 0.1, 0.8, 0.03, M.rubber, s * (W / 2 - 0.15 - ww / 2 - 0.03), 0.7, rz - wr - 0.25);
+      k.bolts([s * 0.46, wr + 0.25, -3.2], [s * 0.46, wr + 0.25, 3.0], 22, "x", 0.025, M.steel);
+      k.add(new THREE.TorusGeometry(0.1, 0.03, 8, 16), M.red, s * 0.9, wr * 0.4, front + 0.28);
+      D.workLight(k, s * 1.25, wr * 0.62, front + 0.24, 0.2, 1);
+      D.workLight(k, s * (W / 2 - 0.3), deckY + 1.12, front - 0.05, 0.16, 1);
+      k.box(0.12, 0.12, 0.02, M.reflector, s * 0.3, wr + 0.1, -L * 0.45 - 0.16);
+      // Hoist hoses from the hydraulic tank to each ram.
+      k.hose([[-1.0, wr - 0.05, 0.5], [-0.6 + s * 0.1, wr - 0.45, 0.6], [s * 0.75, wr - 0.4, 0.55]], 0.04, M.rubber, 8);
+    }
+    // Fuel tank straps, filler and gauge; hydraulic tank filler and sight glass.
+    for (const z of [-0.45, 0.45]) {
+      k.box(0.95, 0.03, 0.07, M.dark, 1.25, wr + 0.66, z);
+      k.box(0.03, 0.9, 0.07, M.dark, 1.71, wr + 0.2, z);
+    }
+    D.fillerCap(k, 1.25, wr + 0.65, 0.0, 0.09);
+    k.cyl(0.06, 0.06, 0.02, M.white, 1.71, wr + 0.3, 0.0, "x", 14);
+    D.fillerCap(k, -1.25, wr + 0.6, 0.4, 0.07);
+    k.box(0.02, 0.4, 0.07, M.lens, -1.66, wr + 0.2, -0.2);
+    // Rear differential cover bolts and breather.
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      k.bolt(Math.cos(a) * 0.26, wr + Math.sin(a) * 0.26, rz - 0.41, "z", 0.022, M.steel);
+    }
+    // Air cleaner end caps, bands, precleaners and intake hoses.
+    for (const s of [0.35, 0.95]) {
+      const x = -s - 0.3;
+      k.cyl(0.3, 0.3, 0.06, M.dark, x, deckY + 0.36, deckZ + 0.52, "z", 20);
+      for (const z of [deckZ - 0.6, deckZ + 0.2]) k.add(new THREE.TorusGeometry(0.29, 0.018, 6, 24), M.steel, x, deckY + 0.36, z);
+      k.cyl(0.12, 0.1, 0.25, M.dark, x, deckY + 0.72, deckZ + 0.3, "y", 14);
+      k.hose([[x, deckY + 0.36, deckZ - 0.92], [x, deckY + 0.05, deckZ - 1.08], [x * 0.5, deckY - 0.35, deckZ - 1.0]], 0.09, M.rubber, 10);
+    }
+    D.coverPlate(k, [-1.25, wr * 0.55, front + 0.23], { axis: "z", sign: 1 }, 0.6, 0.35, M.dark);
+    k.cyl(0.06, 0.1, 0.22, M.dark, 0.35, deckY - 0.15, front + 0.05, "z", 14);
+  }
   k.into(root);
 
   const bedLen = L * 0.7;
@@ -735,6 +823,25 @@ function buildRigidHauler(lod: Lod): PartView {
   } else {
     bk.box(bw, bedH, bedLen, body, 0, bedH / 2, bedLen / 2);
     bk.box(bw, 0.14, canopyLen, body, 0, cy, bedLen + canopyLen / 2);
+  }
+  if (bk.ultra) {
+    // Floor liner seams, tail wear strip, body pivot caps, canopy lights, side reflectors.
+    for (let i = 1; i < 5; i++) {
+      const z = 1.5 + (i * (bedLen - 1.5)) / 5;
+      D.seam(bk, [-bw / 2 + 0.15, 0.17, z], [bw / 2 - 0.15, 0.17, z], M.yellowDark, 0.02);
+    }
+    for (const x of [-0.6, 0.6]) D.seam(bk, [x, 0.17, 1.5], [x, 0.17, bedLen - 0.1], M.yellowDark, 0.02);
+    D.wearPlate(bk, [0, 0.62, 0.15], { axis: "y", sign: 1 }, bw - 0.3, 0.3);
+    for (const s of [-1, 1] as const) {
+      D.pinCap(bk, s * 0.82, -0.05, 0.1, 0.16, s);
+      D.workLight(bk, s * 1.2, cy - 0.2, bedLen + canopyLen - 0.15, 0.16, 1);
+      bk.box(0.02, 0.1, 0.16, M.reflector, s * (bw / 2 + 0.14), bedH - 0.1, 0.6);
+      bk.box(0.5, 0.08, 0.5, M.dark, s * 0.75, -0.12, bedLen * 0.5);
+      for (let i = 0; i < 6; i++) {
+        const z = 0.5 + (i / 5) * (bedLen - 0.9);
+        bk.box(0.12, 0.3, 0.3, body, s * (bw / 2 + 0.06), 0.3, z);
+      }
+    }
   }
   bk.into(bed);
   const fillMat = M.load.clone();
@@ -806,6 +913,28 @@ function buildArticulatedHauler(lod: Lod): PartView {
     k.rail([[-1.2, wr + 1.95, 1.0], [-1.2, wr + 1.95, 2.1]], wr + 0.97, M.dark);
     k.cyl(0.18, 0.18, 0.5, M.dark, 0, wr + 0.1, hitchZ, "y", 14);
   }
+  if (k.ultra) {
+    D.grille(k, [0, wr + 0.6, nose + 0.03], { axis: "z", sign: 1 }, 0.95, 0.45, M.dark, 8);
+    for (const s of [-1, 1] as const) {
+      D.accessDoor(k, [s * 0.905, wr + 0.55, 3.05], { axis: "x", sign: s }, 0.8, 0.45, body);
+      D.grille(k, [s * 0.935, wr + 0.9, 2.6], { axis: "x", sign: s }, 0.85, 0.55, M.dark, 6);
+      // Steering rams across the hitch.
+      k.cyl(0.07, 0.07, 0.6, M.yellow, s * 0.42, wr + 0.1, hitchZ + 0.55, "z", 14);
+      k.cyl(0.035, 0.035, 0.5, M.chrome, s * 0.42, wr + 0.1, hitchZ + 0.05, "z", 10);
+      k.box(ww + 0.1, 0.5, 0.03, M.rubber, s * wx, wr * 0.55, frontAxle - wr - 0.15);
+      D.seam(k, [s * 0.6, hoodTop + 0.01, 2.1], [s * 0.6, wr + 1.13, nose - 0.25], M.yellowDark, 0.02);
+      k.bolts([s * 0.46, wr + 0.05, 0.9], [s * 0.46, wr + 0.05, 3.3], 12, "x", 0.02, M.steel);
+      k.add(new THREE.TorusGeometry(0.08, 0.025, 6, 14), M.red, s * 0.7, wr - 0.05, nose + 0.24);
+    }
+    k.cyl(0.1, 0.12, 0.35, M.dark, -0.55, hoodTop + 0.1, 2.3, "y", 16);
+    k.cyl(0.15, 0.15, 0.05, M.dark, -0.55, hoodTop + 0.3, 2.3, "y", 16);
+    for (const y of [wr + 0.4, wr - 0.2]) {
+      k.cyl(0.13, 0.13, 0.12, M.steel, 0, y, hitchZ, "y", 16);
+      D.greasePoint(k, 0, y + 0.07, hitchZ + 0.08, "y");
+    }
+    k.cyl(0.07, 0.07, 1.4, M.dark, 0, wr - 0.05, hitchZ + 0.5, "z", 12);
+    k.cyl(0.05, 0.05, 0.35, M.steel, 0, wr + 0.05, nose + 0.2, "y", 12);
+  }
   k.into(fInner);
 
   // Rear unit on a tandem bogie.
@@ -826,6 +955,22 @@ function buildArticulatedHauler(lod: Lod): PartView {
     }
     for (const z of ax) rk.cyl(0.12, 0.12, W - 0.5, M.dark, 0, wr, z, "x", 10);
     lampPair(rk, 0.9, wr + 0.4, -3.75, 0.12, true);
+  }
+  if (rk.ultra) {
+    for (const s of [-1, 1] as const) {
+      D.pinCap(rk, s * 0.77, wr, -1.9, 0.2, s);
+      rk.box(ww + 0.1, 0.55, 0.03, M.rubber, s * wx, wr * 0.55, ax[1]! - wr - 0.12);
+      rk.bolts([s * 0.46, wr + 0.25, -3.2], [s * 0.46, wr + 0.25, 0.4], 16, "x", 0.02, M.steel);
+    }
+    for (const z of ax) {
+      rk.sphere(0.26, M.dark, 0, wr, z, 16, 0.9);
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        rk.bolt(Math.cos(a) * 0.2, wr + Math.sin(a) * 0.2, z - 0.24, "z", 0.016, M.steel);
+      }
+    }
+    D.chevrons(rk, [0, wr + 0.15, -3.31], { axis: "z", sign: -1 }, 0.9, 0.3);
+    D.hoseRun(rk, [[0.3, wr + 0.42, 0.5], [0.3, wr + 0.42, -1.0], [0.3, wr + 0.42, -2.6]], 0.07, 0.025);
   }
   rk.into(root);
 
@@ -856,6 +1001,18 @@ function buildArticulatedHauler(lod: Lod): PartView {
     bk.slats(4, [0, -0.06, 0.5], [0, -0.06, bedLen - 0.3], [1.1, 0.14, 0.12], M.yellowDark);
     for (const s of [-1, 1]) bk.cyl(0.12, 0.12, 0.3, M.steel, s * 0.45, -0.05, 0.1, "x", 10);
   } else bk.box(bw, bedH, bedLen, body, 0, bedH / 2, bedLen / 2);
+  if (bk.ultra) {
+    for (let i = 1; i < 4; i++) {
+      const z = 1.1 + (i * (bedLen - 1.1)) / 4;
+      D.seam(bk, [-bw / 2 + 0.3, 0.17, z], [bw / 2 - 0.3, 0.17, z], M.yellowDark, 0.02);
+    }
+    D.wearPlate(bk, [0, 0.52, 0.1], { axis: "y", sign: 1 }, bw - 0.6, 0.3);
+    for (const s of [-1, 1] as const) {
+      D.pinCap(bk, s * 0.62, -0.05, 0.1, 0.12, s);
+      bk.box(0.02, 0.08, 0.14, M.reflector, s * (bw / 2 + 0.1), bedH - 0.1, 0.5);
+      bk.bolts([s * (bw / 2 + 0.07), bedH + 0.02, 0.4], [s * (bw / 2 + 0.07), bedH + 0.24, bedLen - 0.1], 10, "x", 0.018, M.steel);
+    }
+  }
   bk.into(bed);
   const fillMat = M.load.clone();
   const bedFill = new THREE.Mesh(heap(bw * 0.8, 0.45, bedLen * 0.82, hi), fillMat);
@@ -894,6 +1051,22 @@ const buildDozer: Builder = (lod) => {
     k.box(2.2, 0.9, 0.8, M.dark, 0, 1.2, -1.9);
   }
   cabin(k, 1.6, 1.5, 1.6, M.yellow, 0, 1.5, -0.7);
+  if (k.ultra) {
+    D.grille(k, [0, 1.45, 1.7], { axis: "z", sign: 1 }, 1.6, 0.7, M.dark, 10);
+    D.coverPlate(k, [0, 1.925, 0.45], { axis: "y", sign: 1 }, 1.2, 0.6, M.yellow);
+    D.fillerCap(k, -0.8, 1.3, -1.4, 0.08);
+    D.chevrons(k, [0, 1.5, -2.3], { axis: "z", sign: -1 }, 1.6, 0.22);
+    k.box(0.2, 0.12, 0.2, M.wear, 0, -0.02, -3.32);
+    for (const s of [-1, 1] as const) {
+      D.accessDoor(k, [s * 1.0, 1.4, 1.1], { axis: "x", sign: s }, 0.7, 0.55, M.yellow);
+      D.treadStep(k, s * 1.3, 1.1, -1.25, 0.45, 0.35);
+      k.bolts([s * 1.3, 1.08, -1.9], [s * 1.3, 1.08, 1.9], 14, "y", 0.02, M.steel);
+      k.tube([s * 0.55, 1.5, -2.1], [s * 0.55, 1.2, -2.8], 0.08, M.yellow, 14);
+      k.tube([s * 0.55, 1.3, -2.55], [s * 0.55, 1.12, -2.95], 0.04, M.chrome, 10);
+      D.workLight(k, s * 0.8, 1.75, -2.32, 0.14, -1);
+      k.hose([[s * 0.7, 1.95, 1.4], [s * 0.85, 1.85, 1.75], [s * 0.85, 1.6, 2.0]], 0.03, M.rubber, 8);
+    }
+  }
   k.into(root);
   const arm = new THREE.Group();
   arm.position.set(0, 0.75, 0.8);
@@ -903,6 +1076,13 @@ const buildDozer: Builder = (lod) => {
       ak.rbox(0.22, 0.32, 2.7, M.yellowDark, s * 1.5, 0, 1.2, 0.05);
       ak.cyl(0.16, 0.16, 0.35, M.steel, s * 1.5, 0, -0.1, "x", 12);
     } else ak.box(0.2, 0.3, 2.6, M.steel, s * 1.5, 0, 1.2);
+  }
+  if (ak.ultra) {
+    for (const s of [-1, 1] as const) {
+      D.pinCap(ak, s * 1.68, 0, -0.1, 0.16, s);
+      ak.bolts([s * 1.62, 0.08, 0.3], [s * 1.62, 0.08, 2.3], 8, "x", 0.02, M.steel);
+      D.seam(ak, [s * 1.5, 0.17, 0.1], [s * 1.5, 0.17, 2.4], M.yellow, 0.02);
+    }
   }
   ak.into(arm);
   const blade = new THREE.Group();
@@ -928,6 +1108,15 @@ const buildDozer: Builder = (lod) => {
   } else {
     bk.box(bw, 1.2, 0.3, M.yellowDark, 0, 0.3, 0);
     bk.box(bw, 0.15, 0.4, M.steel, 0, -0.3, 0.05);
+  }
+  if (bk.ultra) {
+    bk.bolts([-bw / 2 + 0.2, -0.3, 0.29], [bw / 2 - 0.2, -0.3, 0.29], 16, "z", 0.025, M.steel);
+    for (const s of [-1, 1] as const) {
+      bk.box(0.12, 0.3, 0.32, M.wear, s * (bw / 2 + 0.03), -0.28, 0.14);
+      bk.bolts([s * (bw / 2 + 0.1), -0.35, 0.05], [s * (bw / 2 + 0.1), -0.2, 0.22], 3, "x", 0.022, M.steel);
+      D.pinCap(bk, s * 1.5, 0, -0.2, 0.14, s);
+    }
+    for (let i = 0; i < 7; i++) D.seam(bk, [-1.5 + i * 0.5, 0.9, -0.12], [-1.5 + i * 0.5, -0.15, -0.2], M.yellow, 0.02);
   }
   bk.into(blade);
   arm.add(blade);
@@ -988,6 +1177,20 @@ function loaderRig(kind: "WL" | "SS" | "BH", lod: Lod): PartView {
   const armLen = kind === "WL" ? 3.4 : kind === "SS" ? 2.2 : 2.6;
   const pivotY = wr + (kind === "WL" ? 0.9 : 0.8);
   if (hi) for (const sd of [-1, 1]) k.rbox(0.14, pivotY - wr + 0.3, 0.6, M.yellowDark, sd * W * 0.32, (pivotY + wr) / 2, L * 0.12, 0.04);
+  if (k.ultra) {
+    D.grille(k, [0, wr + 0.3 + 0.375 * s, -L * 0.49], { axis: "z", sign: -1 }, W * 0.6, 0.75 * s, M.dark);
+    D.coverPlate(k, [0, wr + 0.55 + 0.45 * s, -L * 0.37], { axis: "y", sign: 1 }, W * 0.5, L * 0.15, M.yellow);
+    D.fillerCap(k, -W * 0.22, wr + 0.4 + bodyH / 2, -L * 0.15, 0.07);
+    D.chevrons(k, [0, wr + 0.15, -L * 0.48 - 0.16], { axis: "z", sign: -1 }, W * 0.8, 0.3);
+    D.treadStep(k, -W * 0.36, wr * 0.55, -L * 0.05, 0.35, 0.2);
+    D.hoseRun(k, [[0, wr + 0.82, -L * 0.1], [0, wr + 0.88, L * 0.1], [0, pivotY - 0.1, L * 0.2]], 0.08, 0.025);
+    for (const sd of [-1, 1] as const) {
+      D.accessDoor(k, [sd * W * 0.4, wr + 0.6, -L * 0.35], { axis: "x", sign: sd }, L * 0.2, 0.5 * s, M.yellow);
+      D.seam(k, [sd * W * 0.31, wr + 0.4 + bodyH / 2, -L * 0.25], [sd * W * 0.31, wr + 0.4 + bodyH / 2, L * 0.35], M.yellowDark, 0.02);
+      D.pinCap(k, sd * (W * 0.32 + 0.08), pivotY, L * 0.12, 0.12, sd);
+      k.bolts([sd * W * 0.31, wr + 0.15, -L * 0.3], [sd * W * 0.31, wr + 0.15, L * 0.38], 12, "x", 0.02, M.steel);
+    }
+  }
   k.into(root);
   const arm = new THREE.Group();
   arm.position.set(0, pivotY, L * 0.12);
@@ -1001,6 +1204,15 @@ function loaderRig(kind: "WL" | "SS" | "BH", lod: Lod): PartView {
     } else ak.box(0.2, 0.3, armLen, M.yellowDark, sd * W * 0.32, 0, armLen / 2);
   }
   if (hi) ak.beam([-W * 0.32, 0.15, armLen * 0.45], [W * 0.32, 0.15, armLen * 0.45], 0.25, 0.25, M.yellowDark);
+  if (ak.ultra) {
+    for (const sd of [-1, 1] as const) {
+      const hx = sd * (W * 0.32 - 0.13);
+      ak.hose([[hx, 0.22, 0.2], [hx, 0.42, armLen * 0.55], [hx, 0.15, armLen - 0.2]], 0.025, M.rubber, 8);
+      D.pinCap(ak, sd * (W * 0.32 + 0.12), 0, armLen, 0.1, sd);
+      D.pinCap(ak, sd * (W * 0.32 + 0.12), 0, 0, 0.12, sd);
+      D.seam(ak, [sd * (W * 0.32 + 0.1), 0.05, 0.3], [sd * (W * 0.32 + 0.1), 0.25, armLen * 0.55], M.yellow, 0.018);
+    }
+  }
   ak.into(arm);
   const bucket = new THREE.Group();
   bucket.position.z = armLen;
@@ -1049,12 +1261,13 @@ function loaderRig(kind: "WL" | "SS" | "BH", lod: Lod): PartView {
     rear = new THREE.Group();
     rear.position.set(0, BH_DIMS.h, -L * 0.5);
     rear.rotation.y = Math.PI;
-    const D = BH_DIMS;
+    const BD = BH_DIMS;
     const sk = new Kit(lod);
     if (hi) {
       sk.rbox(0.6, 0.5, 0.5, M.yellowDark, 0, -0.1, 0.05, 0.08);
       sk.cyl(0.2, 0.2, 0.6, M.steel, 0, -0.1, 0.05, "y", 14);
     }
+    if (sk.ultra) for (const sd of [-1, 1] as const) D.pinCap(sk, sd * 0.31, -0.1, 0.05, 0.14, sd);
     sk.into(rear);
     // Stabilisers either side of the swing frame.
     if (hi) {
@@ -1068,26 +1281,34 @@ function loaderRig(kind: "WL" | "SS" | "BH", lod: Lod): PartView {
     rBoom = new THREE.Group();
     const rb = new Kit(lod);
     if (hi) {
-      const kn: [number, number, number] = [0, 0.5, D.Lb * 0.45];
+      const kn: [number, number, number] = [0, 0.5, BD.Lb * 0.45];
       rb.beam([0, 0, 0], kn, 0.34, 0.42, M.yellow);
-      rb.beam(kn, [0, 0, D.Lb], 0.3, 0.36, M.yellow);
-      rb.cyl(0.14, 0.14, 0.4, M.steel, 0, 0, D.Lb, "x", 12);
-    } else rb.box(0.35, 0.4, D.Lb, M.yellow, 0, 0, D.Lb / 2);
+      rb.beam(kn, [0, 0, BD.Lb], 0.3, 0.36, M.yellow);
+      rb.cyl(0.14, 0.14, 0.4, M.steel, 0, 0, BD.Lb, "x", 12);
+    } else rb.box(0.35, 0.4, BD.Lb, M.yellow, 0, 0, BD.Lb / 2);
+    if (rb.ultra) {
+      D.hoseRun(rb, [[0, 0.25, 0.3], [0, 0.5, BD.Lb * 0.45], [0, 0.22, BD.Lb - 0.3]], 0.08, 0.022);
+      for (const sd of [-1, 1] as const) D.pinCap(rb, sd * 0.2, 0, BD.Lb, 0.14, sd);
+    }
     rb.into(rBoom);
     rStick = new THREE.Group();
-    rStick.position.z = D.Lb;
+    rStick.position.z = BD.Lb;
     const rs = new Kit(lod);
     if (hi) {
-      rs.rbox(0.28, 0.32, D.Ls + 0.1, M.yellowDark, 0, 0, D.Ls / 2, 0.05);
+      rs.rbox(0.28, 0.32, BD.Ls + 0.1, M.yellowDark, 0, 0, BD.Ls / 2, 0.05);
       rs.beam([0, 0.4, -0.45], [0, 0.0, 0.2], 0.26, 0.26, M.yellowDark);
-    } else rs.box(0.28, 0.3, D.Ls, M.yellowDark, 0, 0, D.Ls / 2);
+    } else rs.box(0.28, 0.3, BD.Ls, M.yellowDark, 0, 0, BD.Ls / 2);
+    if (rs.ultra) {
+      D.hoseRun(rs, [[0, 0.2, -0.2], [0, 0.19, BD.Ls * 0.5], [0, 0.18, BD.Ls - 0.3]], 0.07, 0.02);
+      D.wearPlate(rs, [0, -0.16, BD.Ls * 0.5], { axis: "y", sign: -1 }, 0.26, BD.Ls * 0.5);
+    }
     rs.into(rStick);
     rBucket = new THREE.Group();
-    rBucket.position.z = D.Ls;
+    rBucket.position.z = BD.Ls;
     const rk = new Kit(lod);
-    if (hi) bucketShell(rk, 0.8, D.Lk, 0.5, 4);
+    if (hi) bucketShell(rk, 0.8, BD.Lk, 0.5, 4);
     else {
-      rk.box(0.8, 0.1, D.Lk, M.steel, 0, 0, D.Lk / 2);
+      rk.box(0.8, 0.1, BD.Lk, M.steel, 0, 0, BD.Lk / 2);
       rk.box(0.8, 0.5, 0.1, M.steel, 0, 0.25, 0.05);
     }
     rk.into(rBucket);
@@ -1099,8 +1320,8 @@ function loaderRig(kind: "WL" | "SS" | "BH", lod: Lod): PartView {
     rear.add(rBoom);
     root.add(rear);
     if (hi) {
-      rams.push(new Ram(rear, anchor(rear, 0, -0.25, 0.25), anchor(rBoom, 0, -0.18, D.Lb * 0.35), 0.07, 0.9, M.yellow, M.chrome, lod, M.rubber));
-      rams.push(new Ram(rBoom, anchor(rBoom, 0, 0.75, D.Lb * 0.45), anchor(rStick, 0, 0.4, -0.45), 0.065, 1.2, M.yellow, M.chrome, lod, M.rubber));
+      rams.push(new Ram(rear, anchor(rear, 0, -0.25, 0.25), anchor(rBoom, 0, -0.18, BD.Lb * 0.35), 0.07, 0.9, M.yellow, M.chrome, lod, M.rubber));
+      rams.push(new Ram(rBoom, anchor(rBoom, 0, 0.75, BD.Lb * 0.45), anchor(rStick, 0, 0.4, -0.45), 0.065, 1.2, M.yellow, M.chrome, lod, M.rubber));
       rams.push(new Ram(rStick, anchor(rStick, 0, 0.28, 0.3), anchor(rBucket, 0, 0.6, 0.1), 0.055, 1.0, M.yellow, M.chrome, lod, M.rubber));
     }
   }
@@ -1157,6 +1378,20 @@ const buildGrader: Builder = (lod) => {
     k.box(2.2, 1.1, 1.6, M.dark, 0, 1.4, -3.2);
   }
   cabin(k, 2.0, 1.8, 2.2, M.yellow, 0, 1.8, -2.4);
+  if (k.ultra) {
+    D.grille(k, [0, 1.6, -4.12], { axis: "z", sign: -1 }, 1.8, 0.75, M.dark);
+    D.fillerCap(k, 0.5, 1.55, -2.0, 0.07);
+    D.hoseRun(k, [[0.28, 1.86, -1.0], [0.28, 2.05, 1.2], [0.28, 1.78, 3.2]], 0.08, 0.025);
+    D.boltFrame(k, [0, 1.0, 3.9], { axis: "z", sign: 1 }, 1.4, 0.2, 6, 2);
+    k.tube([-1.1, wr - 0.1, 2.9], [1.1, wr - 0.1, 2.9], 0.035, M.dark, 10);
+    for (const s of [-1, 1] as const) {
+      D.accessDoor(k, [s * 1.1, 1.55, -3.0], { axis: "x", sign: s }, 0.7, 0.7, M.yellow);
+      k.bolts([s * 1.13, wr + 0.15, -3.3], [s * 1.13, wr + 0.15, -1.5], 10, "x", 0.025, M.steel);
+      k.cyl(0.12, 0.12, 0.4, M.dark, s * 1.0, wr, 2.7, "y", 14);
+      D.seam(k, [s * 0.38, 1.3, 1.2], [s * 0.32, 1.27, 3.3], M.yellowDark, 0.02);
+      D.workLight(k, s * 0.5, 1.95, -4.15, 0.12, -1);
+    }
+  }
   k.into(root);
   for (const z of [-3.35, -1.45, 2.7]) for (const s of [-1, 1]) {
     const w = makeWheel(wr, 0.7, lod, s * 1.35, wr, z, z > 0);
@@ -1172,6 +1407,13 @@ const buildGrader: Builder = (lod) => {
     for (const s of [-1, 1]) dk.beam([0, 0.3, 3.6], [s * 0.9, -0.05, 1.1], 0.16, 0.2, M.steel);
     dk.add(new THREE.TorusGeometry(1.05, 0.07, 8, 32).rotateX(Math.PI / 2), M.steel, 0, -0.08, 1.2);
   } else dk.box(0.2, 0.2, 2.2, M.steel, 0, 0, 1.0);
+  if (dk.ultra) {
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      dk.box(0.06, 0.1, 0.05, M.steel, Math.cos(a) * 0.95, -0.08, 1.2 + Math.sin(a) * 0.95, 0, -a, 0);
+      if (i % 2 === 0) dk.bolt(Math.cos(a) * 1.05, -0.0, 1.2 + Math.sin(a) * 1.05, "y", 0.02, M.dark);
+    }
+  }
   dk.into(draw);
   const board = new THREE.Group();
   board.position.set(0, 0, 1.3);
@@ -1190,6 +1432,11 @@ const buildGrader: Builder = (lod) => {
   } else {
     bk.box(3.8, 0.9, 0.18, M.yellowDark, 0, -0.25, 0);
     bk.box(3.8, 0.12, 0.3, M.steel, 0, -0.75, 0.05);
+  }
+  if (bk.ultra) {
+    bk.bolts([-1.8, -0.72, 0.13], [1.8, -0.72, 0.13], 18, "z", 0.022, M.steel);
+    for (const s of [-1, 1] as const) bk.box(0.1, 0.25, 0.2, M.wear, s * 1.95, -0.65, 0.06);
+    for (let i = 0; i < 5; i++) D.seam(bk, [-1.6 + i * 0.8, 0.1, -0.1], [-1.6 + i * 0.8, -0.6, -0.12], M.yellow, 0.02);
   }
   bk.into(board);
   draw.add(board);
@@ -1231,6 +1478,18 @@ const buildTelehandler: Builder = (lod) => {
     k.rbox(0.5, 0.6, 0.6, M.yellowDark, -0.3, 1.75, -1.8, 0.08);
   } else k.box(2.0, 0.9, 4.2, M.yellow, 0, 1.1, 0);
   cabin(k, 1.0, 1.6, 1.4, M.yellow, 0.6, 1.4, 0.3);
+  if (k.ultra) {
+    D.grille(k, [-0.97, 1.3, -0.7], { axis: "x", sign: -1 }, 1.7, 0.55, M.dark);
+    D.coverPlate(k, [-0.55, 1.9, -0.6], { axis: "y", sign: 1 }, 0.6, 1.9, M.yellow);
+    D.fillerCap(k, 0.45, 1.35, -1.2, 0.07);
+    D.chevrons(k, [0, 1.1, -2.41], { axis: "z", sign: -1 }, 1.7, 0.35);
+    D.treadStep(k, 1.05, 0.6, 0.2, 0.35, 0.22);
+    for (const s of [-1, 1] as const) {
+      k.tube([s * 0.55, 1.2, 1.8], [s * 1.1, 0.5, 2.25], 0.05, M.yellow, 12);
+      k.bolts([s * 0.76, 1.1, -1.8], [s * 0.76, 1.1, 1.8], 14, "x", 0.02, M.steel);
+      D.pinCap(k, s * 1.3, 0.24, 2.32, 0.05, s);
+    }
+  }
   k.into(root);
   for (const z of [1.3, -1.3]) for (const s of [-1, 1]) {
     const w = makeWheel(wr, 0.6, lod, s * 1.1, wr, z, false);
@@ -1246,10 +1505,20 @@ const buildTelehandler: Builder = (lod) => {
     bk.tube([0.38, 0.2, 0.2], [0.38, 0.2, 3.8], 0.03, M.dark);
     bk.box(0.72, 0.06, 0.2, M.dark, 0, 0.36, 3.9);
   } else bk.box(0.7, 0.7, 4.0, M.yellow, 0, 0, 2.0);
+  if (bk.ultra) {
+    // Drag chain for the extension hoses, wear pads at the mouth, pivot caps.
+    for (let i = 0; i < 20; i++) bk.box(0.06, 0.1, 0.13, M.dark, 0.4, 0.05, 0.4 + i * 0.17);
+    for (const y of [0.31, -0.31]) bk.box(0.46, 0.03, 0.2, M.wear, 0, y, 3.88);
+    for (const s of [-1, 1] as const) {
+      D.pinCap(bk, s * 0.43, 0, 0, 0.22, s);
+      D.seam(bk, [s * 0.355, 0.25, 0.3], [s * 0.355, 0.25, 3.7], M.yellowDark, 0.02);
+    }
+  }
   bk.into(boom);
   const inner = new THREE.Group();
   const ik = new Kit(lod);
   ik.rbox(0.58, 0.58, 4.2, M.yellowDark, 0, 0, 0, 0.06);
+  if (ik.ultra) for (const s of [-1, 1] as const) ik.bolts([s * 0.3, 0.15, 1.6], [s * 0.3, -0.15, 1.6], 3, "x", 0.02, M.steel);
   ik.into(inner);
   inner.position.z = 2.1;
   boom.add(inner);
@@ -1375,6 +1644,31 @@ function buildServiceTruck(kind: "LT" | "MT", lod: Lod): PartView {
     bk.into(cBoom);
     crane.add(cBoom);
     root.add(crane);
+  }
+  if (k.ultra) {
+    D.grille(k, [0, wr + 0.85, 3.5], { axis: "z", sign: 1 }, 1.15, 0.6, M.dark);
+    k.bolts([-1.0, wr + 0.1, 3.65], [1.0, wr + 0.1, 3.65], 8, "z", 0.02, M.dark);
+    k.cyl(0.04, 0.07, 0.35, M.chrome, 0.5, wr + 2.35, 1.3, "z", 12);
+    for (const s of [-1, 1] as const) {
+      D.grille(k, [s * 0.8, wr + 0.95, 2.75], { axis: "x", sign: s }, 0.6, 0.3, M.dark, 4);
+      D.workLight(k, s * 0.9, wr + 0.3, 3.68, 0.16, 1);
+      k.bolts([s * 0.62, wr + 0.2, -3.0], [s * 0.62, wr + 0.2, 2.5], 20, "x", 0.02, M.steel);
+      for (const z of [0.35, 0.85]) k.add(new THREE.TorusGeometry(0.27, 0.015, 6, 24), M.dark, s * 0.95, wr + 0.3, z);
+      D.fillerCap(k, s * 0.95, wr + 0.56, 0.6, 0.05);
+      k.box(0.55, 0.5, 0.03, M.rubber, s * 1.15, wr * 0.6, -2.95 - wr - 0.12);
+      D.treadStep(k, s * 1.15, wr * 0.7, 1.6, 0.3, 0.25);
+    }
+    if (kind === "LT") {
+      D.chevrons(k, [0, wr + 0.6, -4.0], { axis: "z", sign: -1 }, 1.8, 0.4);
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        k.bolt(Math.cos(a) * 0.85, wr + 1.5 + Math.sin(a) * 0.85, -3.42, "z", 0.02, M.steel);
+      }
+      for (const z of [-2.2, -0.6]) D.boltFrame(k, [0, wr + 2.58, z], { axis: "y", sign: 1 }, 0.36, 0.36, 3, 3, 0.015);
+    } else {
+      D.chevrons(k, [0, wr + 0.6, -3.21], { axis: "z", sign: -1 }, 2.0, 0.3);
+      for (const s of [-1, 1] as const) for (let i = 0; i <= 3; i++) k.box(0.02, 1.0, 0.03, M.steel, s * 1.12, wr + 1.0, -3.29 + i * 1.08);
+    }
   }
   k.into(root);
   return {
