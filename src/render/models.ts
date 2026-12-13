@@ -2,6 +2,7 @@ import * as THREE from "three/webgpu";
 import { diggerDims, type Vehicle, type VehicleCode } from "../sim/vehicles";
 import { EX_DIMS, BH_DIMS } from "../sim/vehicles";
 import { Kit, Ram, anchor, mergeGeometries, triangleCount } from "./kit";
+import { DOZER_BLADE, GRADER_BLADE, dozerBladeOffset, dozerBladeTilt, graderBladeAngle, graderBladeOffset } from "../sim/earthwork";
 
 /**
  * Procedural models for the eleven machine types, articulated from simulation joint state.
@@ -604,6 +605,7 @@ const buildDozer: Builder = (hi) => {
   ak.into(arm);
   const blade = new THREE.Group();
   blade.position.z = 2.6;
+  const bw = DOZER_BLADE.halfWidth * 2;
   const bk = new Kit(hi);
   if (hi) {
     // Curved moldboard from segments plus end bits, top rail and back bracing.
@@ -612,18 +614,18 @@ const buildDozer: Builder = (hi) => {
       const a0 = -0.55 + (i / segs) * 1.5;
       const a1 = -0.55 + ((i + 1) / segs) * 1.5;
       const p = (a: number): [number, number, number] => [0, 0.3 - Math.sin(a) * 0.75, 0.35 - Math.cos(a) * 0.55];
-      bk.beam(p(a0), p(a1), 3.9, 0.08, M.yellowDark);
+      bk.beam(p(a0), p(a1), bw, 0.08, M.yellowDark);
     }
-    bk.box(3.95, 0.16, 0.35, M.dark, 0, -0.32, 0.1);
+    bk.box(bw + 0.05, 0.16, 0.35, M.dark, 0, -0.32, 0.1);
     for (const s of [-1, 1]) {
-      bk.box(0.08, 1.35, 0.5, M.yellowDark, s * 1.96, 0.3, 0.05);
-      bk.box(0.1, 0.25, 0.3, M.dark, s * 1.96, -0.3, 0.12);
+      bk.box(0.08, 1.35, 0.5, M.yellowDark, s * (bw / 2 + 0.01), 0.3, 0.05);
+      bk.box(0.1, 0.25, 0.3, M.dark, s * (bw / 2 + 0.01), -0.3, 0.12);
     }
-    bk.tube([-1.95, 0.95, -0.05], [1.95, 0.95, -0.05], 0.07, M.yellowDark);
+    bk.tube([-bw / 2, 0.95, -0.05], [bw / 2, 0.95, -0.05], 0.07, M.yellowDark);
     bk.slats(5, [-1.4, 0.3, -0.22], [1.4, 0.3, -0.22], [0.1, 1.1, 0.12], M.yellowDark);
   } else {
-    bk.box(3.9, 1.2, 0.3, M.yellowDark, 0, 0.3, 0);
-    bk.box(3.9, 0.15, 0.4, M.steel, 0, -0.3, 0.05);
+    bk.box(bw, 1.2, 0.3, M.yellowDark, 0, 0.3, 0);
+    bk.box(bw, 0.15, 0.4, M.steel, 0, -0.3, 0.05);
   }
   bk.into(blade);
   arm.add(blade);
@@ -634,8 +636,10 @@ const buildDozer: Builder = (hi) => {
     root,
     update(v) {
       rig(root, v);
-      arm.rotation.x = v.j[0] * 0.22 - 0.12;
-      blade.rotation.z = v.j[1] * 0.12;
+      // Put the cutting edge where the simulation cuts: lift offset from the track plane, and tilt.
+      const edge = dozerBladeOffset(v.j[0]);
+      arm.rotation.x = Math.asin(Math.max(-0.9, Math.min(0.9, (0.75 - 0.375 - edge) / 2.6)));
+      blade.rotation.z = dozerBladeTilt(v.j[1]);
       updateRams(root, rams);
     },
   };
@@ -856,11 +860,12 @@ const buildGrader: Builder = (hi) => {
     root.add(w);
   }
   const draw = new THREE.Group();
-  draw.position.set(0, 1.2, 2.6);
+  // Moldboard between the axles, where the simulation cuts (GRADER_BLADE.forward).
+  draw.position.set(0, 1.2, GRADER_BLADE.forward - 1.3);
   const dk = new Kit(hi);
   if (hi) {
-    dk.beam([0, 0, -0.1], [0, 0, 1.0], 0.25, 0.25, M.steel);
-    for (const s of [-1, 1]) dk.beam([0, 0, -0.1], [s * 0.9, -0.05, 1.1], 0.16, 0.2, M.steel);
+    dk.beam([0, 0.3, 3.6], [0, 0, 1.3], 0.25, 0.25, M.steel);
+    for (const s of [-1, 1]) dk.beam([0, 0.3, 3.6], [s * 0.9, -0.05, 1.1], 0.16, 0.2, M.steel);
     dk.add(new THREE.TorusGeometry(1.05, 0.07, 8, 32).rotateX(Math.PI / 2), M.steel, 0, -0.08, 1.2);
   } else dk.box(0.2, 0.2, 2.2, M.steel, 0, 0, 1.0);
   dk.into(draw);
@@ -873,7 +878,7 @@ const buildGrader: Builder = (hi) => {
       const a0 = -0.6 + (i / segs) * 1.4;
       const a1 = -0.6 + ((i + 1) / segs) * 1.4;
       const p = (a: number): [number, number, number] => [0, -0.25 - Math.sin(a) * 0.5, 0.25 - Math.cos(a) * 0.35];
-      bk.beam(p(a0), p(a1), 3.8, 0.06, M.yellowDark);
+      bk.beam(p(a0), p(a1), GRADER_BLADE.halfWidth * 2, 0.06, M.yellowDark);
     }
     bk.box(3.85, 0.1, 0.12, M.dark, 0, -0.75, 0.06);
     for (const s of [-1, 1]) bk.box(0.06, 0.95, 0.35, M.yellowDark, s * 1.92, -0.3, 0.0);
@@ -886,14 +891,15 @@ const buildGrader: Builder = (hi) => {
   draw.add(board);
   root.add(draw);
   const rams: Ram[] = [];
-  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.45, 2.15, 1.9), anchor(draw, s * 0.9, 0.0, 1.1), 0.07, 0.8, M.yellow, M.chrome, true));
+  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.45, 2.1, 0.6), anchor(draw, s * 0.9, 0.0, 1.1), 0.07, 0.8, M.yellow, M.chrome, true));
   return {
     root,
     update(v, dt) {
       rig(root, v);
       spinWheels(wheels, v, wr, dt);
-      draw.position.y = 1.2 - v.j[0] * 0.55;
-      board.rotation.y = v.j[1] * 0.6;
+      // Moldboard edge sits at the simulated cutting height, angled so the right end trails.
+      draw.position.y = graderBladeOffset(v.j[0]) + 0.81;
+      board.rotation.y = graderBladeAngle(v.j[1]);
       updateRams(root, rams);
     },
   };

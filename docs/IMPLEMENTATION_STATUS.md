@@ -29,11 +29,11 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 
 | Machine | Drive | Implement |
 |---|---|---|
-| EX-350 excavator | ✅ | ✅ full dig/load, autonomous operator |
+| EX-350 excavator | ✅ | ✅ full dig/load (cuts the 1.9 m strip the teeth sweep), autonomous operator |
 | HT-60 haul truck | ✅ | ✅ bed, loading, dumping, autonomous hauling, refuelling at shop |
-| DZ-8 bulldozer | ✅ | ✅ blade cuts and pushes material (blade tilt is visual only) |
-| WL-980 wheel loader | ✅ | ✅ scoops piles, loads trucks |
-| MG-160 motor grader | ✅ | ✅ levels terrain and recompacts to road surface |
+| DZ-8 bulldozer | ✅ | ✅ 4.2 m blade cuts its real footprint at the set depth (grade hold), tilt cuts a side slope, cut material piles against the blade, spills off the ends as windrows and settles at its angle of repose; load slows/stalls the machine; cannot slice in-situ rock (hardness > 4) |
+| WL-980 wheel loader | ✅ | ✅ bucket-width scoop from piles, loads trucks; a full bucket on the ground pushes like a blade |
+| MG-160 motor grader | ✅ | ✅ angled 3.8 m moldboard between the axles: cuts high spots, fills dips from the roll, leaves a windrow off the trailing end, recompacts the finished strip to road surface (no material created) |
 | SS-75 skid steer | ✅ | 🟡 bucket digs; forks mode is visual only (no pallets yet) |
 | TH-120 telehandler | ✅ | 🟡 boom lift/extend animate; no pallet handling yet |
 | BH-420 backhoe loader | ✅ | ✅ front loader and rear digging arm |
