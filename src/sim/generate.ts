@@ -21,10 +21,10 @@ export const WORLD_SEED = 1927;
 export const LAYOUT = {
   pitCenter: { x: -45, z: 25 },
   pitHalf: { x: 70, z: 55 },
-  /** Foot of the haul ramp on the pit floor. */
+  /** Foot of the haul ramp on the pit floor; also the "LOAD" road node, where trucks enter the loading bay. */
   rampFoot: { x: -22, z: 34 },
-  loadNode: { x: -40, z: 36 },
-  excavator: { x: -36, z: 28.5, yaw: -Math.PI / 2 },
+  /** First dig station: the excavator works north-south strips facing south (see BAY in bay.ts). */
+  excavator: { x: -64, z: 6, yaw: Math.PI },
   rampTop: { x: 90, z: 36 },
   junction2: { x: 104, z: 0 },
   dumpNode: { x: 88, z: -62 },
@@ -210,16 +210,15 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
   const topH = s(L.rampTop.x, L.rampTop.z);
 
   const nodeH: Record<string, number> = {
-    LOAD: s(L.loadNode.x, L.loadNode.z),
-    J0: floorH,
+    LOAD: floorH,
     J1: topH,
     J2: s(L.junction2.x, L.junction2.z),
     DUMP: s(L.dumpNode.x, L.dumpNode.z),
     STOCK: s(L.junction2.x, L.junction2.z),
     SHOP: s(L.shopNode.x, L.shopNode.z),
   };
-  roads.addNode({ id: "LOAD", kind: "load", ...L.loadNode });
-  roads.addNode({ id: "J0", kind: "junction", ...L.rampFoot });
+  // The pit floor beyond the ramp foot is open working ground: trucks drive the loading bay paths there.
+  roads.addNode({ id: "LOAD", kind: "load", ...L.rampFoot });
   roads.addNode({ id: "J1", kind: "junction", ...L.rampTop });
   roads.addNode({ id: "J2", kind: "junction", ...L.junction2 });
   roads.addNode({ id: "DUMP", kind: "dump", ...L.dumpNode });
@@ -237,10 +236,7 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
 
   const defs: { id: string; a: string; b: string; list: [number, number][]; ramp?: boolean; oneWay?: boolean }[] = [
     // Haul ramp (open-cut decline) from the pit floor to the rim.
-    { id: "J0-J1", a: "J0", b: "J1", list: [[L.rampFoot.x, L.rampFoot.z], [10, 34.5], [50, 36], [L.rampTop.x, L.rampTop.z]], ramp: true },
-    // Drive-through loading loop: in along the face, out around the north side (one way).
-    { id: "J0-LOAD", a: "J0", b: "LOAD", list: [[L.rampFoot.x, L.rampFoot.z], [-31, 35], [L.loadNode.x, L.loadNode.z]], oneWay: false },
-    { id: "LOAD-J0", a: "LOAD", b: "J0", list: [[L.loadNode.x, L.loadNode.z], [-48, 36.5], [-53, 40], [-54, 44], [-50, 47], [-42, 47], [-32, 44], [-24, 38], [L.rampFoot.x, L.rampFoot.z]], oneWay: true },
+    { id: "LOAD-J1", a: "LOAD", b: "J1", list: [[L.rampFoot.x, L.rampFoot.z], [10, 34.5], [50, 36], [L.rampTop.x, L.rampTop.z]], ramp: true },
     { id: "J1-J2", a: "J1", b: "J2", list: [[L.rampTop.x, L.rampTop.z], [98, 20], [L.junction2.x, L.junction2.z]] },
     { id: "J2-DUMP", a: "J2", b: "DUMP", list: [[L.junction2.x, L.junction2.z], [102, -30], [L.dumpNode.x, L.dumpNode.z]] },
     // Plant approach: straight past the dump pocket to the staging point, then the truck reverses in.

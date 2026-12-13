@@ -144,7 +144,9 @@ export function deserialize(w: World, s: SaveFile): void {
       const ai = v.ai as TruckAI;
       ai.cargoDest = sv.truck.cargoDest;
       ai.loads = sv.truck.loads;
-      ai.state = sv.truck.state === "hopperWait" ? "toDump" : sv.truck.state === "dumping" || sv.truck.state === "toDump" || sv.truck.state === "loading" || sv.truck.state === "toLoad" ? (sv.truck.state as TruckAI["state"]) : "toLoad";
+      // Standing at the excavator or tipping: carry on. Anything mid-manoeuvre (bay, dump pocket, spoil tip)
+      // resumes the way setMode chose from the load: a loaded truck delivers, an empty one heads for the pit.
+      if (sv.truck.state === "loading" || sv.truck.state === "dumping") ai.state = sv.truck.state;
     }
     if (sv.code === "EX-350" && sv.mode === "auto") v.ai = newShovelAI();
   }

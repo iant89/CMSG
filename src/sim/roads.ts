@@ -35,6 +35,8 @@ export interface Route {
   edges?: RoadEdge[];
   pts: RoadPoint[];
   length: number;
+  /** Points before this index are already lane centres (no right-hand lane offset). */
+  laneFrom?: number;
 }
 
 export class RoadNetwork {
