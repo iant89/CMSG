@@ -19,8 +19,8 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 | unverified | Walk mode moved sideways relative to camera | unverified | 2026-12-13 | | Strafe fix made, not confirmed in a browser. | #4 |
 | enhancement | Small haul truck (DT-20) should look like an articulated dump truck; big one (HT-60) like a rigid mine truck (777 class) | done, unverified | 2026-12-13 | 2026-12-13 | Ian sent reference photos. DT-20 now articulated (front unit yaws with steering), HT-60 has deck, stairway, cab left, canopy. No brand decals. | #10 |
 | enhancement | 3.5x model detail plus LOD | done, unverified | 2026-12-13 | 2026-12-13 | Hi/lo model per machine, terrain 2x near camera. Near machines ~10x old tris; Ian said more is better. Needs real-device perf check. | #10 |
-| enhancement | Realistic dozer/bucket digging | in-progress (other thread) | 2026-12-13 | | Dozer currently trenches and leaves pillars. | |
-| enhancement | Coal plant graphics and underground feeder | in-progress (other thread) | 2026-12-13 | | Terrain is a heightfield, so underground needs a separate structure. | |
+| enhancement | Realistic dozer/bucket digging | done, unverified | 2026-12-13 | 2026-12-13 | Dozer used to trench and leave pillars; earthwork rework merged. Not checked on a device. | #9 |
+| enhancement | Coal plant graphics and underground feeder | done, unverified | 2026-12-13 | 2026-12-13 | Trucks reverse onto a dump pocket and tip through a grizzly into a 160 t hopper; a feeder belt runs through a tunnel and gallery to the wash plant. Cash is earned on clean coal. Checked with WebGL screenshots only. | #11 |
 | enhancement | Haul truck auto start should check load and position | done, unverified | 2026-12-13 | 2026-12-13 | Auto mode resumes by load and position. | #7 |
 | enhancement | Map not pannable | done | 2026-12-13 | 2026-12-13 | Pannable and zoomable map. | #7 |
 
@@ -35,6 +35,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 ## Notes to future sessions
 
+- Prep plant: sim in `src/sim/plant.ts`, layout in `LAYOUT.plant` (`src/sim/generate.ts`), truck states `hopperWait`/`toHopper`/`pullOut` in `ai.ts`, renderer `src/render/plantView.ts` (static hi/lo registered with the prop LOD; moving parts in `group`). The pocket is dug into the heightfield, so slope relaxation can slump spill into it.
 - Shovel planning (`src/sim/ai.ts`): `BLOCK_X0`, `ROW_Z`, `LANE_Z`, `nextStation` return waypoint plans; `ai.skip` drops failed plans. Terrain check: the coal floor is x -75..-20, z 5..50 (rim/ramp elsewhere, walls south of z~2). To probe long runs, stand in for trucks by teleporting one onto `loadSpot()` (see shovel-longrun.test.ts).
 
 - Ian merges PRs himself; do not merge.
