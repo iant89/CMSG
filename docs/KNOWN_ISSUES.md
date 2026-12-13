@@ -4,6 +4,8 @@
 - **Auto haul cycle still stalls in later rows (~55 min, ~20 loads, ~545 t).** In row 2 the load spot lies inside the previous row's trench; trucks that drive down to it can pin each other and wedge on the trench rim. Trucks now queue behind a truck on the spot, but a proper loading bay or trench ramp is still needed.
 - **Haul-truck turning on the pit floor can clip dug holes.** Trucks do not avoid terrain deeper than the road; steep cuts stop them (they then back up).
 - **Kinematic vehicles.** No suspension, collisions between machines, or tip-overs; trucks stop for each other but machines do not collide with the player or with each other physically.
+- **Terrain textures are WebP, not GPU-compressed.** About 7 MB of GPU memory with mipmaps on medium/high (under 2 MB on low). KTX2/Basis would cut this by ~4x but needs a transcoder; not done yet. A harmless `Vertex attribute "uv" not found` warning appears once since the terrain shader landed; source not yet traced.
+- **Terrain geology memory is per session.** The view remembers the original stratum tops of dug columns; after loading a save it re-estimates them from the nearest intact column, so seams in old cuts can shift slightly.
 - **Terrain is a heightfield.** No overhangs or tunnels; the underground mine needs a separate structure.
 - **Slope collapse is approximate.** Angle-of-repose slumping runs on disturbed vertices only; no highwall failure events yet.
 - **Wetness is global.** Rain wets all cells equally (roads drain faster); there are no puddles or runoff.

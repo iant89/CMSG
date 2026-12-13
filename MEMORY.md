@@ -10,6 +10,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 | Type | Item | Status | Opened | Done | Why / notes | PR |
 |---|---|---|---|---|---|---|
+| enhancement | Terrain should look like its material: coal like coal, dirt like dirt, layered highwalls; more polygons; better textures | done, unverified | 2026-12-13 | 2026-12-13 | Per-pixel strata shader + CC0 Poly Haven textures; terrain tris ~2.7x on high (295k to 790k), 3 LOD rings. Needs real-device perf check, especially medium on phones. | PR TBD |
 | bug | Auto haul cycle stalls after ~16-20 loads; trucks jam at the loading spot | open (partial fix) | 2026-12-13 | | Row 2 load spot is inside the previous trench; trucks pin each other on the rim. Queueing added, still stalls. | #5 |
 | wrong-behavior | Loading bay: trucks should turn, queue, back in, and exit straight out of the pit | open | 2026-12-13 | | Loaded trucks loop around the excavator end. Needs a return loop or reverse-in stage point. | |
 | bug | Excavator stops with "Face exhausted" at the pit west end | open | 2026-12-13 | | Cause not yet investigated. | |
@@ -34,6 +35,9 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 | bug | Haul truck front wheels wobble | 2026-12-13 | 2026-12-13 | Wheels now spin about the steered axle. | #6 |
 
 ## Notes to future sessions
+
+- Terrain colour comes from `src/render/terrainMaterial.ts` (TSL). Per-vertex attributes `geoA`/`geoB` carry the 7 stratum tops; `TerrainView` remembers original tops after digging (sim collapses them). Texture channels: R rock, G dirt, B coal, A grass; sources and the packing script are in `public/textures/terrain/SOURCES.md`. Only use CC0 textures.
+- Before/after screenshots: dig a box east of the pit (x 38..62, z -2..22) down to the coal with `excavateColumn` in the page, then place the camera; the start pit has no tall walls.
 
 - Ian merges PRs himself; do not merge.
 - Models: `src/render/kit.ts` merges parts per material and has a `Ram` helper that keeps hydraulic rams attached each frame. Every machine builder takes `hi` and is built twice for LOD; LOD distances live in `QUALITY` in `view.ts`.

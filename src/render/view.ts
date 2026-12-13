@@ -25,15 +25,21 @@ export interface Quality {
   /** Terrain chunks closer than this (m) are drawn at `terrainSubdiv` x resolution. */
   terrainDetail: number;
   terrainSubdiv: number;
+  /** Terrain chunks closer than this (m) are drawn at `terrainNearSubdiv` x resolution. */
+  terrainNear: number;
+  terrainNearSubdiv: number;
+  /** Terrain texture size, and whether the terrain shader uses bump and noise variation. */
+  terrainTex: 512 | 1024;
+  terrainBump: boolean;
   /** Trees closer than this (m) use the detailed tree. */
   treeLod: number;
   /** Plant and shop closer than this (m) use their detailed builds. */
   propLod: number;
 }
 export const QUALITY: Record<Quality["name"], Quality> = {
-  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 35, terrainDetail: 50, terrainSubdiv: 2, treeLod: 35, propLod: 90 },
-  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, terrainDetail: 110, terrainSubdiv: 2, treeLod: 70, propLod: 180 },
-  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, terrainDetail: 220, terrainSubdiv: 2, treeLod: 140, propLod: 400 },
+  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 35, terrainDetail: 70, terrainSubdiv: 2, terrainNear: 30, terrainNearSubdiv: 3, terrainTex: 512, terrainBump: false, treeLod: 35, propLod: 90 },
+  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, terrainDetail: 120, terrainSubdiv: 2, terrainNear: 45, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 70, propLod: 180 },
+  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, terrainDetail: 220, terrainSubdiv: 3, terrainNear: 60, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 140, propLod: 400 },
 };
 
 export type CameraMode = "third" | "first";
@@ -150,6 +156,9 @@ export class GameView {
     this.camera.updateProjectionMatrix();
     this.terrain.subdiv = this.quality.terrainSubdiv;
     this.terrain.detailDistance = this.quality.terrainDetail;
+    this.terrain.nearSubdiv = this.quality.terrainNearSubdiv;
+    this.terrain.nearDistance = this.quality.terrainNear;
+    this.terrain.setTextureQuality(this.quality.terrainTex, this.quality.terrainBump, this.quality.name !== "low");
     if (this.trees) this.trees.lastX = Infinity;
   }
   get qualityName(): Quality["name"] {
@@ -170,7 +179,7 @@ export class GameView {
     for (const view of this.vehicleViews.values()) this.scene.remove(view.root);
     this.vehicleViews.clear();
     for (const v of this.world.vehicles) this.addVehicleView(v);
-    this.terrain.refreshAll();
+    this.terrain.reload();
   }
 
   resize(w: number, h: number): void {
@@ -341,17 +350,14 @@ export class GameView {
     }
     // Snow cover and wet look
     const wet = t.averageWet();
-    if (Math.abs(w.weather.snowCover - this.lastSnow) > 0.08) {
-      this.lastSnow = w.weather.snowCover;
-      this.terrain.snow = this.lastSnow;
-      this.terrain.refreshAll();
-    }
+    // Snow is a shader uniform, so it can follow the weather smoothly without rebuilding chunks.
+    this.lastSnow = w.weather.snowCover;
+    this.terrain.snow = this.lastSnow;
     if (Math.abs(wet - this.lastWetRefresh) > 0.12) {
       this.lastWetRefresh = wet;
       this.terrain.refreshAll();
     }
-    this.terrain.material.roughness = lerp(0.95, 0.55, wet);
-    this.terrain.material.color.setScalar(1 - 0.28 * wet);
+    this.terrain.setWet(wet);
 
     for (const v of w.vehicles) {
       let view = this.vehicleViews.get(v.id);
