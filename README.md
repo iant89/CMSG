@@ -1,69 +1,40 @@
-# PROJECT: COAL OPERATIONS — Ultra-Poly 3D Mining Simulator
+# Coal Operations
 
-A self-contained, mobile-compatible HTML5 + Three.js (r128) 3D coal mining and heavy equipment simulator.
+A browser-based, mobile-first 3D coal mining simulation. You inherit your grandfather's strip mine: dig real, layered terrain, load haul trucks, and keep the autonomous haul cycle running.
 
-## Quick Start
-Requires Node.js 22 or newer.
+The design is in [docs/SRS.md](docs/SRS.md). What is and is not built yet is in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+
+## Run
+
+Requires Node.js 22+.
 
 ```bash
 npm install
-npm run dev        # local dev server
-npm run build      # type-check, then build to dist/
-npm run typecheck  # type-check only
+npm run dev        # dev server
+npm test           # simulation tests (vitest)
+npm run build      # type-check and production build to dist/
 ```
 
-The live game is deployed to GitHub Pages at `/CMSG/` by `.github/workflows/deploy.yml` on every push to `main`. Three.js r128 loads from `cdn.jsdelivr.net`, so an internet connection is required.
+`?renderer=webgl` in the URL forces the WebGL 2 compatibility backend (useful for headless testing).
 
-## Fleet (12 Playable Units)
-1. **EX-350 Excavator** — Tracked digger with live-solved 4-bar bucket linkage, 5-tooth sculpted curved bucket, and pin-to-pin 2-phase hydraulics.
-2. **HT-60 Haul Truck** — 6-wheel off-highway coal hauler with manual or `AUTO HAUL [H]` prep-plant delivery loop.
-3. **DZ-8 Bulldozer** — Tracked dozer with 16-segment contoured semi-U blade, push-arms, and twin vertical lift cylinders.
-4. **WL-980 Wheel Loader** — Live-solved Z-bar bellcrank linkage and 7-tooth sculpted bucket for loading trucks or feeding `CRUSHER-01`.
-5. **MG-160 Motor Grader** — A-frame drawbar, circle-drive, contoured moldboard; smooths wheel/track ruts back into compacted gravel.
-6. **SS-75 Skid Steer** — Quick-attach `BUCKET ↔ FORKS [M]` toggle for digging or moving supply pallets.
-7. **TH-120 Telehandler** — Telescoping boom forklift (`DRIVE ↔ BOOM [M]`, `FORK GRAB / DROP [F]`).
-8. **BH-420 Backhoe Loader** — Switchable `FRONT ↔ REAR BOOM [M]` loader and trenching backhoe.
-9. **LT-500 Lube Truck** — Mobile refueling and lubrication (`[R]` within 13m).
-10. **MT-450 Mechanic Truck** — Knuckle-boom service crane (`DRIVE ↔ CRANE [M]`) and full field overhaul (`[R]` within 13m).
-11. **DT-20 Dump Truck** — Tri-axle dump truck with `LOAD AT CRUSHER [L]` and `SPREAD GRAVEL [G]` road resurfacing.
-12. **Walk Mode** — On-foot foreman inspection (`[SPACE]` to board nearest machine).
+Deployed to GitHub Pages at `/CMSG/` by `.github/workflows/deploy.yml` on pushes to `main`.
 
-## Controls
-- **Mobile / Touch:** Dual virtual joysticks (Left: Drive/Swing, Right: Boom/Hydraulics), single-finger canvas drag to orbit camera, two-finger pinch to zoom, bottom-center context action bar for `[M]` Boom/Attachment mode switching.
-- **Desktop Keyboard:**
-  - `W A S D` — Left Joystick (Drive / Steer / Swing)
-  - `I J K L` or `Arrow Keys` — Right Joystick (Boom / Stick / Bucket / Hoist)
-  - `M` — Toggle Boom / Attachment / Crane Mode
-  - `Space` — Primary Action (Dig / Dump / Grade / Bed / Board)
-  - `Q` / `E` — Orbit Camera | `C` — Cycle Camera (`ORBIT` / `CHASE` / `CAB`)
-  - `F` — Fork Grab / Drop Pallet | `R` — Repair / Refuel Nearby
-  - `L` — Load Gravel at Crusher | `G` — Spread Road Gravel | `H` — HT-60 Auto Haul
-  - `U` — Unstuck & Re-Ground | `Tab` — SCADA 2D Tactical Map | `1`–`9`, `0` — Quick Unit Switch
+## Playing
 
-## Project Layout
+- On foot: left stick / WASD to move, drag the view (or mouse) to look, Shift run, Space jump, X crouch, V first/third person.
+- `E` (ENTER button) boards the nearest machine; EXIT leaves it.
+- Excavator (EX-350), `DIG` mode: left stick swings the house and works the stick, right stick works the bucket and boom (keys: A/D swing, W/S stick, J/L bucket, I/K boom). Switch to `DRIVE` with `M` to move the tracks. Dig coal or overburden, then curl the bucket open over a truck bed to load it.
+- Haul trucks (HT-60) and the excavator run on their own when set to AUTO (Fleet panel). Take control of any machine from the Fleet panel.
+- Other machines: DZ-8 dozer (lower blade and push), WL-980 loader (scoop and load trucks), MG-160 grader (levels and recompacts roads), DT-20 dump truck (tip bed, `SPREAD` gravel), LT-500 lube truck (hold ACTION to refuel nearby units), MT-450 mechanic truck (hold ACTION to repair), BH-420 backhoe (`FRONT`/`REAR`), SS-75 skid steer, TH-120 telehandler.
+- Menu: time speed, weather override, graphics quality, left-handed layout, control size, save and load. The game autosaves every minute and when the tab is hidden.
+
+## Layout
+
 ```
-index.html                      Vite entry page
-src/main.tsx                    Renders the React HUD, then starts the game
-src/boot.ts                     Early error trap for the boot-error overlay
-src/styles.css                  All styles
-src/state/store.ts              Small store shared by the game loop and the React HUD
-src/state/controller.ts         Handlers the game registers for the HUD buttons
-src/state/input.ts              Joystick axes and held keys
-src/ui/                         React components: HUD, joysticks, action bar, fleet, map, GLB and error overlays
-src/game/bootstrap.ts           Imports the game modules in order and starts the loop
-src/game/renderer.ts            Renderer, scene, lighting and HDR environment
-src/game/materials.ts           Shared materials
-src/game/terrain.ts             Deformable 280m valley, ruts and gravel maps
-src/game/machines.ts            Ultra-poly parts, linkage solvers and two-phase hydraulics
-src/game/environment.ts         Prep plant, crusher, trees, pallets and drop zones
-src/game/fleet.ts               The 12 playable units and walk mode
-src/game/terrainAdherence.ts    Ground alignment and collisions
-src/game/particles.ts           Gravel and spark particles
-src/game/actions.ts             Unit selection, modes, loading, delivery, GLB loader
-src/game/input.ts               Canvas orbit, pinch zoom and keyboard controls
-src/game/scada.ts               2D SCADA tactical map
-src/game/simulation.ts          Main simulation step and render loop
-src/game/types.ts               Shared types, including a discriminated Unit union
+src/sim/      Pure simulation (no rendering): terrain, geology, roads, weather, sun, vehicles, AI, save
+src/render/   Three.js (WebGPU renderer): terrain chunks, machine models, sky, particles
+src/input/    Touch, keyboard, mouse, gamepad
+src/game/     Controller (frame loop), settings
+src/ui/       React HUD, panels, touch controls
+docs/         SRS, architecture, roadmap, status, known issues
 ```
-
-Gameplay code is unchanged from the single-file version. Only the structure and language changed, so the scene and HUD render the same as before.

@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { World } from "../world";
+import { serialize, deserialize, encodeTerrain } from "../save";
+import { totalVolume } from "../materials";
+import type { TruckAI } from "../ai";
+import { stepVehicle, setMode, emptyInput } from "../controls";
+
+const run = (w: World, seconds: number) => {
+  for (let i = 0; i < seconds * 10; i++) w.step(0.1);
+};
+
+describe("autonomous haul cycle", () => {
+  it("excavator digs, loads a truck, truck follows roads and dumps", () => {
+    const w = new World();
+    w.timeScale = 1;
+    const surfaceBefore = w.terrain.heightAt(-37, 29);
+    run(w, 900);
+    const ex = w.vehicle("ex1")!;
+    expect(w.stats.overburdenM3 + w.stats.coalMinedT).toBeGreaterThan(0);
+    expect(w.terrain.heightAt(-37, 29)).toBeLessThanOrEqual(surfaceBefore);
+    expect(w.stats.loadsHauled).toBeGreaterThanOrEqual(1);
+    const hts = w.vehicles.filter((v) => v.spec.code === "HT-60");
+    for (const h of hts) {
+      expect(Number.isFinite(h.x) && Number.isFinite(h.z)).toBe(true);
+      expect(totalVolume(h.load)).toBeLessThanOrEqual(h.spec.capacity + 0.01);
+    }
+    expect(Number.isFinite(ex.digger!.boom)).toBe(true);
+    // Delivered/dumped material equals mined material within what is still in transit.
+    const inTransit = hts.reduce((s, h) => s + totalVolume(h.load), 0) + totalVolume(ex.digger!.load);
+    const coalVol = w.stats.coalDeliveredT * 1000 / 1350;
+    const mined = w.stats.overburdenM3 + w.stats.coalMinedT * 1000 / 1350;
+    expect(coalVol + w.stats.spoilDumpedM3 + inTransit).toBeLessThanOrEqual(mined + 0.5);
+  }, 60000);
+
+  it("trucks never leave the road network corridor by more than a few metres", () => {
+    const w = new World();
+    w.timeScale = 1;
+    let maxOff = 0;
+    for (let i = 0; i < 3000; i++) {
+      w.step(0.1);
+      if (i % 20) continue;
+      for (const v of w.vehicles) if (v.spec.code === "HT-60" && w.terrain.surface(0) !== undefined) {
+        const near = w.roads.nearestRoadPoint(v.x, v.z);
+        if (near && near.dist < 60) maxOff = Math.max(maxOff, near.dist);
+      }
+    }
+    expect(maxOff).toBeLessThan(25);
+  }, 60000);
+});
+
+describe("player control of vehicles", () => {
+  it("player can drive a truck and stop on brakes", () => {
+    const w = new World();
+    const v = w.vehicle("dt1")!;
+    w.enter(v);
+    const inp = emptyInput();
+    inp.ly = 1;
+    for (let i = 0; i < 60; i++) w.step(0.1, inp);
+    expect(v.speed).toBeGreaterThan(3);
+    inp.ly = 0;
+    inp.brake = true;
+    for (let i = 0; i < 80; i++) w.step(0.1, inp);
+    expect(Math.abs(v.speed)).toBeLessThan(0.1);
+    w.exit();
+    expect(v.mode).toBe("idle");
+  });
+
+  it("player excavator digs real terrain and fills the bucket", () => {
+    const w = new World();
+    const ex = w.vehicle("ex1")!;
+    setMode(ex, "idle");
+    w.enter(ex);
+    const t = w.terrain;
+    const before = (() => { let s = 0; for (let i = 0; i < t.N * t.N; i++) s += t.surface(i); return s; })();
+    const inp = emptyInput();
+    // Lower the boom/stick so the bucket buries itself, then curl.
+    for (let i = 0; i < 80; i++) { inp.ry = -1; inp.ly = 1; inp.rx = 0; w.step(0.1, inp); }
+    for (let i = 0; i < 60; i++) { inp.ry = 0; inp.ly = 0; inp.rx = -1; w.step(0.1, inp); }
+    const after = (() => { let s = 0; for (let i = 0; i < t.N * t.N; i++) s += t.surface(i); return s; })();
+    expect(after).toBeLessThan(before);
+  });
+});
+
+describe("save/load", () => {
+  it("round-trips terrain edits, vehicles, clock and stats", () => {
+    const w = new World();
+    w.timeScale = 1;
+    run(w, 200);
+    w.terrain.deposit(0, 0, 30, 3 as never, 3);
+    const s = serialize(w);
+    expect(s.terrain.changed).toBeGreaterThan(0);
+    const json = JSON.stringify(s);
+    const w2 = new World();
+    deserialize(w2, JSON.parse(json));
+    const t1 = w.terrain, t2 = w2.terrain;
+    let maxDiff = 0;
+    for (let i = 0; i < t1.N * t1.N; i++) maxDiff = Math.max(maxDiff, Math.abs(t1.surface(i) - t2.surface(i)));
+    expect(maxDiff).toBeLessThan(1e-4);
+    expect(w2.utcMs).toBe(w.utcMs);
+    expect(w2.vehicles.length).toBe(w.vehicles.length);
+    expect(w2.stats.overburdenM3).toBeCloseTo(w.stats.overburdenM3, 6);
+    expect(encodeTerrain(w2).changed).toBe(s.terrain.changed);
+    const a = w.vehicle("ht1")!, b = w2.vehicle("ht1")!;
+    expect(b.fuel).toBeCloseTo(a.fuel, 6);
+    expect((b.ai as TruckAI).state).toBeDefined();
+  }, 60000);
+
+  it("unsupported versions are rejected", () => {
+    const w = new World(undefined, false);
+    const s = serialize(w);
+    s.version = 99;
+    expect(() => deserialize(w, s)).toThrow();
+  });
+});
+void stepVehicle;

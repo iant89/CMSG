@@ -1,0 +1,64 @@
+# Implementation status
+
+Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not implemented. "Tested" means covered by `npm test` unless marked *manual*.
+
+## Milestone 1 checklist (SRS 24)
+
+| # | Requirement | Status | Notes |
+|---|---|---|---|
+| 1 | Realistic outdoor strip mine | 🟡 | Benched pit, highwalls, haul ramp trench, plant, shop, stock pile. Procedural low-poly art, not photoreal. |
+| 2 | Geological terrain, multiple visible layers | ✅ | 7 strata + spoil, seam dip/thickness variation, fault. Layers show in highwalls/benches (screenshots *manual*). |
+| 3 | Physically interactive excavation | ✅ | Excavator, backhoe, loaders and dozer modify terrain heights and collision. |
+| 4 | Actual material removal | ✅ | Volume conserved and typed by material (tested). |
+| 5 | Controllable player character | ✅ | Walk/run/crouch/jump, 1st/3rd person, enter/exit machines. No vehicle/building collision for the character. |
+| 6 | Touchscreen character controls | ✅ *manual* | Virtual stick, drag-look, pinch zoom, jump/run/duck/enter buttons. |
+| 7 | Functioning excavator | ✅ | Linkage kinematics, hydraulics rates, dig/curl/dump; also runs autonomously. |
+| 8 | Touchscreen excavator controls | ✅ *manual* | Dual sticks (swing/stick, bucket/boom), DIG/DRIVE mode. |
+| 9 | Functioning haul truck | ✅ | Power/traction/grade/brake dynamics, bed tipping, fuel. Gearbox is simplified (forward/reverse only). |
+| 10 | Excavated material loading | ✅ | Bucket → truck bed with capacity and spill (tested). |
+| 11 | Material transportation | ✅ | Typed load carried; coal vs overburden routed to stock yard vs spoil dump. |
+| 12 | Material dumping | ✅ | Tipped bed builds spoil piles on terrain; coal is delivered and counted. |
+| 13 | Functional road network | ✅ | 7-edge graph, graded road bed, 12% max grade, one-way loading loop. |
+| 14 | Autonomous road-following navigation | ✅ | A* + pure pursuit, right-hand lanes, traffic stops, stuck/deadlock recovery, re-plan when an edge is blocked (tested). |
+| 15 | Dynamic weather | 🟡 | 8 conditions, blending, wind, temperature, snow cover, lightning; wet ground lowers traction and darkens terrain. Rain does not yet create puddles, erosion or drainage. |
+| 16 | Day/night cycle | ✅ | NOAA astronomical sun (lat/lon/date/tilt), twilight, moon/stars, time speed control. Sky is a colour model, not physical scattering. |
+| 17 | Persistent terrain modifications | ✅ | Versioned save, terrain delta, autosave (round trip tested). |
+| 18 | Responsive mobile interface | ✅ *manual* | Portrait + landscape, bottom tab bar sheet, Fleet/Map/Mine/Menu. Checked at 844×390 and 390×844. |
+
+## Fleet (carried over from the previous game)
+
+| Machine | Drive | Implement |
+|---|---|---|
+| EX-350 excavator | ✅ | ✅ full dig/load, autonomous operator |
+| HT-60 haul truck | ✅ | ✅ bed, loading, dumping, autonomous hauling, refuelling at shop |
+| DZ-8 bulldozer | ✅ | ✅ blade cuts and pushes material (blade tilt is visual only) |
+| WL-980 wheel loader | ✅ | ✅ scoops piles, loads trucks |
+| MG-160 motor grader | ✅ | ✅ levels terrain and recompacts to road surface |
+| SS-75 skid steer | ✅ | 🟡 bucket digs; forks mode is visual only (no pallets yet) |
+| TH-120 telehandler | ✅ | 🟡 boom lift/extend animate; no pallet handling yet |
+| BH-420 backhoe loader | ✅ | ✅ front loader and rear digging arm |
+| LT-500 lube truck | ✅ | ✅ refuels nearby machines (costs cash) |
+| MT-450 mechanic truck | ✅ | ✅ repairs wear on nearby machines (costs cash); crane is visual |
+| DT-20 dump truck | ✅ | 🟡 tips and spreads gravel as road surface; no crusher loading station |
+| Walk mode (foreman) | ✅ | ✅ |
+
+## SRS sections beyond milestone 1
+
+| Area | Status |
+|---|---|
+| WebGPU check + compatibility message | ✅ (WebGPU renderer; explicit WebGL 2 fallback). The WebGPU backend itself could not be run in the dev sandbox; see KNOWN_ISSUES. |
+| Graphics quality presets, dynamic resolution, particle scaling | ✅ |
+| PBR materials, shadows, fog | 🟡 standard PBR + shadow map + exponential fog; no AO, volumetric fog or water |
+| Terrain LOD, occlusion culling, streaming | ❌ chunking + frustum culling only |
+| Ground deformation, ruts, slope stability, drainage | ❌ |
+| Heavy-equipment categories: rope shovel, scraper, water truck, drill, compactor, ATD, underground fleet | ❌ |
+| Underground mine, ventilation, gas monitoring | ❌ |
+| Employees, shifts, fatigue | ❌ |
+| MSHA inspections | ❌ |
+| Economy | 🟡 cash, coal sales at $85/t, fuel/repair costs only |
+| Coal processing plant & quality tracking | ❌ (a visual plant and stockpile only) |
+| Maintenance (failures, parts) | 🟡 wear → derate; no failures or parts |
+| Audio | ❌ |
+| Property expansion, contracts, finance screens | ❌ |
+| Game controller | 🟡 basic mapping, untested on hardware |
+| Save/load | 🟡 covers terrain, fleet, weather, clock, stats; not employees/inspections (do not exist yet) |
