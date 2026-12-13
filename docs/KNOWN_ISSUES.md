@@ -15,3 +15,5 @@
 - **Bundle size** ~1.1 MB (three/webgpu). Code splitting is planned.
 - **Mobile performance is unmeasured on real devices.** Defaults to "low" quality on coarse-pointer devices with dynamic resolution on.
 - **Trucks do not turn around and back in.** Loaded trucks still leave the load spot by looping around the excavator end of the pit. A real loading bay (return loop through the spot, or a reverse-in stage point) is needed so trucks queue, turn, and exit in a straight line.
+- **Full haul cycle still deadlocks after ~45 sim-minutes in row 2+.** A loaded truck at the spot waits for the road node a queued truck occupies, while the queued truck waits for the spot to clear. The excavator itself no longer stalls (see `shovel-longrun.test.ts`); fix belongs with the loading-bay work.
+- The excavator works 2 blocks of 4 rows (about 1800 m3, ~110 sim-min), then reports "Dig area mined out - reposition excavator". Rows beyond need more planned blocks; the floor south of z 5 is a wall.
