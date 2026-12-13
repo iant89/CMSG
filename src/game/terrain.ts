@@ -1,71 +1,73 @@
-"use strict";
-// =========================================================================
-// 3. 280m x 280m DEFORMABLE APPALACHIAN VALLEY + RUTTING & GRAVEL MAPS
-// =========================================================================
-const TERRAIN_SIZE = 280;
-const SEG = 160; // 160x160 quads = 51,200 triangles
-const VERTS = SEG + 1;
-const CELL = TERRAIN_SIZE / SEG;
+import * as THREE from "three";
+import type { TerrainMode } from "./types";
+import { scene } from "./renderer";
 
-const baseHeightMap = new Float32Array(VERTS * VERTS);
-const heightMap = new Float32Array(VERTS * VERTS);
-const wearMap = new Float32Array(VERTS * VERTS);
-const rutDepthMap = new Float32Array(VERTS * VERTS);
-const gravelMap = new Float32Array(VERTS * VERTS);
-const coalSeamMap = new Float32Array(VERTS * VERTS);
+// 3. 280m x 280m deformable valley with rutting and gravel maps.
 
-function proceduralHeight(x, z) {
-  // Central pit around (34, -22), flat prep yard around (-52, 34), haul road connecting them
+export const TERRAIN_SIZE = 280;
+export const SEG = 160; // 160x160 quads = 51,200 triangles
+export const VERTS = SEG + 1;
+export const CELL = TERRAIN_SIZE / SEG;
+
+export const baseHeightMap = new Float32Array(VERTS * VERTS);
+export const heightMap = new Float32Array(VERTS * VERTS);
+export const wearMap = new Float32Array(VERTS * VERTS);
+export const rutDepthMap = new Float32Array(VERTS * VERTS);
+export const gravelMap = new Float32Array(VERTS * VERTS);
+export const coalSeamMap = new Float32Array(VERTS * VERTS);
+
+export function proceduralHeight(x: number, z: number): number {
+  // Central pit around (34, -22), flat prep yard around (-52, 34), haul road connecting them.
   const distPit = Math.hypot(x - 34, z + 22);
   const distYard = Math.hypot(x + 52, z - 34);
   const distCrusher = Math.hypot(x + 26, z - 24);
   let h = Math.sin(x * 0.032) * 2.2 + Math.cos(z * 0.028) * 2.0 + Math.sin((x + z) * 0.018) * 3.1;
-  // Outer Appalachian rim hills
+  // Outer Appalachian rim hills.
   const edge = Math.max(Math.abs(x), Math.abs(z));
   if (edge > 95) h += Math.pow((edge - 95) / 45, 1.8) * 14.0;
-  // Flatten central operations valley
+  // Flatten central operations valley.
   const valleyMask = Math.exp(-((x * x + z * z) / (78 * 78)));
-  h *= (1 - valleyMask * 0.72);
-  // Coal pit bench depression
+  h *= 1 - valleyMask * 0.72;
+  // Coal pit bench depression.
   if (distPit < 34) {
     const t = 1 - distPit / 34;
     h -= Math.pow(t, 1.5) * 4.2;
   }
-  // Flatten yard & crusher pad
+  // Flatten yard and crusher pad.
   if (distYard < 28) h *= (distYard / 28) * 0.25;
   if (distCrusher < 18) h *= (distCrusher / 18) * 0.3;
   return h;
 }
 
-function isRoadPoint(x, z) {
-  // Simple haul road corridor from Yard (-52, 34) -> Crusher (-26, 24) -> Pit (34, -22)
-  function segDist(px, pz, ax, az, bx, bz) {
+// Simple haul road corridor from Yard (-52, 34) -> Crusher (-26, 24) -> Pit (34, -22).
+export function isRoadPoint(x: number, z: number): boolean {
+  const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number): number => {
     const dx = bx - ax, dz = bz - az;
     const len2 = dx * dx + dz * dz;
     let t = len2 > 0 ? ((px - ax) * dx + (pz - az) * dz) / len2 : 0;
     t = Math.max(0, Math.min(1, t));
     return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
-  }
+  };
   const d1 = segDist(x, z, -52, 34, -26, 24);
   const d2 = segDist(x, z, -26, 24, 34, -22);
   const d3 = segDist(x, z, -26, 24, 0, 0);
   return Math.min(d1, d2, d3) < 7.2;
 }
 
-const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, SEG, SEG);
+export const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, SEG, SEG);
 terrainGeo.rotateX(-Math.PI / 2);
-const tPos = terrainGeo.attributes.position;
+const tPos = terrainGeo.attributes.position as THREE.BufferAttribute;
 const tColors = new Float32Array(VERTS * VERTS * 3);
 
-function computeVertexColor(idx, x, z) {
+function computeVertexColor(idx: number): void {
   const h = heightMap[idx];
   const wear = wearMap[idx];
   const grav = gravelMap[idx];
   const coal = coalSeamMap[idx];
 
-  // Base grass / Appalachian soil
+  // Base grass / Appalachian soil.
   let r = 0.27, g = 0.38, b = 0.21;
-  if (h > 6.5) { r = 0.34; g = 0.36; b = 0.30; }
+  if (h > 6.5) { r = 0.34; g = 0.36; b = 0.3; }
   if (coal > 0.1) {
     const c = Math.min(1, coal);
     r = r * (1 - c) + 0.09 * c;
@@ -80,8 +82,8 @@ function computeVertexColor(idx, x, z) {
   }
   if (wear > 0.03) {
     const w = Math.min(1, wear);
-    // Muddy brown ruts
-    r = r * (1 - w) + 0.30 * w;
+    // Muddy brown ruts.
+    r = r * (1 - w) + 0.3 * w;
     g = g * (1 - w) + 0.21 * w;
     b = b * (1 - w) + 0.13 * w;
   }
@@ -102,10 +104,11 @@ for (let iz = 0; iz < VERTS; iz++) {
     const distPit = Math.hypot(x - 34, z + 22);
     if (distPit < 25) coalSeamMap[idx] = Math.max(0, 1 - distPit / 25);
     if (isRoadPoint(x, z)) gravelMap[idx] = 0.78;
-    computeVertexColor(idx, x, z);
+    computeVertexColor(idx);
   }
 }
-terrainGeo.setAttribute("color", new THREE.BufferAttribute(tColors, 3));
+const colorAttr = new THREE.BufferAttribute(tColors, 3);
+terrainGeo.setAttribute("color", colorAttr);
 terrainGeo.computeVertexNormals();
 
 const terrainMat = new THREE.MeshStandardMaterial({
@@ -113,17 +116,15 @@ const terrainMat = new THREE.MeshStandardMaterial({
   roughness: 0.92,
   metalness: 0.04
 });
-const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+export const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
 terrainMesh.receiveShadow = true;
 scene.add(terrainMesh);
 
-function worldToGrid(x, z) {
-  const gx = (x + TERRAIN_SIZE / 2) / CELL;
-  const gz = (z + TERRAIN_SIZE / 2) / CELL;
-  return [gx, gz];
+function worldToGrid(x: number, z: number): [number, number] {
+  return [(x + TERRAIN_SIZE / 2) / CELL, (z + TERRAIN_SIZE / 2) / CELL];
 }
 
-function getTerrainHeight(x, z) {
+export function getTerrainHeight(x: number, z: number): number {
   const [gx, gz] = worldToGrid(x, z);
   const ix = Math.max(0, Math.min(SEG - 1, Math.floor(gx)));
   const iz = Math.max(0, Math.min(SEG - 1, Math.floor(gz)));
@@ -138,14 +139,14 @@ function getTerrainHeight(x, z) {
   return h0 + (h1 - h0) * fz;
 }
 
-function updateTerrainRegion(minX, maxX, minZ, maxZ) {
+function updateTerrainRegion(minX: number, maxX: number, minZ: number, maxZ: number): void {
   const [gx0, gz0] = worldToGrid(minX, minZ);
   const [gx1, gz1] = worldToGrid(maxX, maxZ);
   const ix0 = Math.max(1, Math.floor(gx0) - 1);
   const ix1 = Math.min(SEG - 1, Math.ceil(gx1) + 1);
   const iz0 = Math.max(1, Math.floor(gz0) - 1);
   const iz1 = Math.min(SEG - 1, Math.ceil(gz1) + 1);
-  const norm = terrainGeo.attributes.normal;
+  const norm = terrainGeo.attributes.normal as THREE.BufferAttribute;
   for (let iz = iz0; iz <= iz1; iz++) {
     for (let ix = ix0; ix <= ix1; ix++) {
       const idx = iz * VERTS + ix;
@@ -160,11 +161,12 @@ function updateTerrainRegion(minX, maxX, minZ, maxZ) {
     }
   }
   tPos.needsUpdate = true;
-  terrainGeo.attributes.color.needsUpdate = true;
+  colorAttr.needsUpdate = true;
   norm.needsUpdate = true;
 }
 
-function modifyTerrain(wx, wz, radius, deltaH, mode) {
+// Applies a dig, grade, gravel or rut operation around (wx, wz). Returns the coal yield for digging.
+export function modifyTerrain(wx: number, wz: number, radius: number, deltaH: number, mode: TerrainMode): number {
   const [cgx, cgz] = worldToGrid(wx, wz);
   const rCells = Math.ceil(radius / CELL);
   const ix0 = Math.max(1, Math.floor(cgx - rCells));
@@ -179,7 +181,7 @@ function modifyTerrain(wx, wz, radius, deltaH, mode) {
       const z = -TERRAIN_SIZE / 2 + iz * CELL;
       const d = Math.hypot(x - wx, z - wz);
       if (d > radius) continue;
-      const falloff = 0.5 * (1 + Math.cos(Math.PI * d / radius));
+      const falloff = 0.5 * (1 + Math.cos((Math.PI * d) / radius));
       const idx = iz * VERTS + ix;
 
       if (mode === "dig") {
@@ -188,10 +190,10 @@ function modifyTerrain(wx, wz, radius, deltaH, mode) {
         wearMap[idx] = Math.min(1, wearMap[idx] + 0.25 * falloff);
         coalYield += (coalSeamMap[idx] > 0.15 ? 0.55 : 0.12) * falloff;
       } else if (mode === "grade") {
-        // Smooth back to base height, clear ruts & wear, compact gravel
+        // Smooth back to base height, clear ruts and wear, compact gravel.
         const target = baseHeightMap[idx];
         heightMap[idx] += (target - heightMap[idx]) * 0.42 * falloff;
-        rutDepthMap[idx] *= (1 - 0.7 * falloff);
+        rutDepthMap[idx] *= 1 - 0.7 * falloff;
         wearMap[idx] = Math.max(0, wearMap[idx] - 0.65 * falloff);
         gravelMap[idx] = Math.min(0.95, gravelMap[idx] + 0.35 * falloff);
         tPos.setY(idx, heightMap[idx]);
@@ -215,10 +217,9 @@ function modifyTerrain(wx, wz, radius, deltaH, mode) {
         wearMap[idx] = Math.min(1, wearMap[idx] + Math.abs(add) * 3.8);
         gravelMap[idx] = Math.max(0, gravelMap[idx] - Math.abs(add) * 1.6);
       }
-      computeVertexColor(idx, x, z);
+      computeVertexColor(idx);
     }
   }
   updateTerrainRegion(wx - radius, wx + radius, wz - radius, wz + radius);
   return coalYield;
 }
-

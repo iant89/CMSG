@@ -3,9 +3,16 @@
 A self-contained, mobile-compatible HTML5 + Three.js (r128) 3D coal mining and heavy equipment simulator.
 
 ## Quick Start
-1. Extract this ZIP archive.
-2. Open `coal_operations_vertical_slice.html` in any modern desktop or mobile browser (Chrome, Edge, Firefox, Safari / iOS Safari).
-   - *Note:* Requires an internet connection on first load to fetch Three.js r128 from `cdn.jsdelivr.net`.
+Requires Node.js 22 or newer.
+
+```bash
+npm install
+npm run dev        # local dev server
+npm run build      # type-check, then build to dist/
+npm run typecheck  # type-check only
+```
+
+The live game is deployed to GitHub Pages at `/CMSG/` by `.github/workflows/deploy.yml` on every push to `main`. Three.js r128 loads from `cdn.jsdelivr.net`, so an internet connection is required.
 
 ## Fleet (12 Playable Units)
 1. **EX-350 Excavator** — Tracked digger with live-solved 4-bar bucket linkage, 5-tooth sculpted curved bucket, and pin-to-pin 2-phase hydraulics.
@@ -35,21 +42,28 @@ A self-contained, mobile-compatible HTML5 + Three.js (r128) 3D coal mining and h
 
 ## Project Layout
 ```
-index.html                  Page markup (HUD, modals, script/style includes)
-css/styles.css              All styles
-js/boot.js                  Early boot/runtime error trap (loads before Three.js)
-js/game/01-renderer.js      Renderer, scene, lighting, HDR environment
-js/game/02-materials.js     Shared materials and geometry cache
-js/game/03-terrain.js       Deformable 280m valley, rutting and gravel maps
-js/game/04-machine-factories.js  Ultra-poly parts, linkages, hydraulics, buckets
-js/game/05-environment.js   Prep plant, crusher, trees, pallets, drop zones
-js/game/06-fleet.js         The 12 playable units and walk mode
-js/game/07-terrain-adherence.js  Ground alignment and collisions
-js/game/08-particles.js     Gravel and spark particles
-js/game/09-ui.js            HUD, action bar, fleet drawer, GLB loader
-js/game/10-input.js         Joysticks, canvas orbit/pinch, keyboard
-js/game/11-scada-map.js     2D SCADA tactical map
-js/game/12-simulation.js    Main simulation step and render loop
+index.html                      Vite entry page
+src/main.tsx                    Renders the React HUD, then starts the game
+src/boot.ts                     Early error trap for the boot-error overlay
+src/styles.css                  All styles
+src/state/store.ts              Small store shared by the game loop and the React HUD
+src/state/controller.ts         Handlers the game registers for the HUD buttons
+src/state/input.ts              Joystick axes and held keys
+src/ui/                         React components: HUD, joysticks, action bar, fleet, map, GLB and error overlays
+src/game/bootstrap.ts           Imports the game modules in order and starts the loop
+src/game/renderer.ts            Renderer, scene, lighting and HDR environment
+src/game/materials.ts           Shared materials
+src/game/terrain.ts             Deformable 280m valley, ruts and gravel maps
+src/game/machines.ts            Ultra-poly parts, linkage solvers and two-phase hydraulics
+src/game/environment.ts         Prep plant, crusher, trees, pallets and drop zones
+src/game/fleet.ts               The 12 playable units and walk mode
+src/game/terrainAdherence.ts    Ground alignment and collisions
+src/game/particles.ts           Gravel and spark particles
+src/game/actions.ts             Unit selection, modes, loading, delivery, GLB loader
+src/game/input.ts               Canvas orbit, pinch zoom and keyboard controls
+src/game/scada.ts               2D SCADA tactical map
+src/game/simulation.ts          Main simulation step and render loop
+src/game/types.ts               Shared types, including a discriminated Unit union
 ```
 
-The game scripts are plain (non-module) scripts loaded in numeric order from `index.html`. They share top-level bindings, so the load order matters: keep the numeric prefixes. Open `index.html` directly in a browser, or serve the folder with any static server (for example `python3 -m http.server`). Three.js r128 is still loaded from `cdn.jsdelivr.net`.
+Gameplay code is unchanged from the single-file version. Only the structure and language changed, so the scene and HUD render the same as before.

@@ -1,12 +1,15 @@
-"use strict";
-// =========================================================================
-// 5. ENVIRONMENT PROPS: PREP PLANT, CRUSHER-01, TREES, PALLETS & DROP ZONES
-// =========================================================================
-const colliders = [];
-const trees = [];
+import * as THREE from "three";
+import type { Collider, Crusher, DropZone, Pallet, Tree } from "./types";
+import { MAT } from "./materials";
+import { scene } from "./renderer";
+import { getTerrainHeight, isRoadPoint } from "./terrain";
 
-// Prep Plant at (-56, 40)
-(function buildPrepPlant() {
+// 5. Environment props: prep plant, crusher, trees, pallets and drop zones.
+
+export const colliders: Collider[] = [];
+export const trees: Tree[] = [];
+
+function buildPrepPlant(): void {
   const grp = new THREE.Group();
   const px = -56, pz = 40;
   grp.position.set(px, getTerrainHeight(px, pz), pz);
@@ -28,20 +31,15 @@ const trees = [];
   grp.add(conv);
   scene.add(grp);
   colliders.push({ x: px, z: pz, r: 10.5 });
-})();
+}
+buildPrepPlant();
 
-// Interactive Rock Crusher (CRUSHER-01) at (-26, 24)
-const crusher = {
-  x: -26, z: 24,
-  overburden: 0,
-  gravelStock: 40, // 40t starter gravel
-  rate: 4.0,       // 4 t/sec
-  rotor: null,
-  pileMesh: null
-};
-(function buildCrusher() {
+// Interactive rock crusher (CRUSHER-01) at (-26, 24).
+const CRUSHER_X = -26, CRUSHER_Z = 24;
+
+function buildCrusher(): { rotor: THREE.Mesh; pileMesh: THREE.Mesh } {
   const grp = new THREE.Group();
-  grp.position.set(crusher.x, getTerrainHeight(crusher.x, crusher.z), crusher.z);
+  grp.position.set(CRUSHER_X, getTerrainHeight(CRUSHER_X, CRUSHER_Z), CRUSHER_Z);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.2, 9.2), MAT.steelDark);
   deck.position.y = 1.1;
   deck.castShadow = true;
@@ -51,23 +49,33 @@ const crusher = {
   hopper.castShadow = true;
   const jaw = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 2.8), MAT.red);
   jaw.position.set(0, 2.5, 0.8);
-  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.4, 16), MAT.amber || MAT.yellow);
+  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.4, 16), MAT.yellow);
   rotor.rotation.z = Math.PI / 2;
   rotor.position.set(1.8, 2.5, 0.8);
-  crusher.rotor = rotor;
   const belt = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.4, 7.5), MAT.steel);
   belt.position.set(0, 2.4, 5.2);
   belt.rotation.x = -0.28;
   const pile = new THREE.Mesh(new THREE.ConeGeometry(3.2, 2.2, 18), MAT.gravel);
   pile.position.set(0, 1.0, 9.0);
-  crusher.pileMesh = pile;
   grp.add(deck, hopper, jaw, rotor, belt, pile);
   scene.add(grp);
-  colliders.push({ x: crusher.x, z: crusher.z, r: 4.6 });
-})();
+  colliders.push({ x: CRUSHER_X, z: CRUSHER_Z, r: 4.6 });
+  return { rotor, pileMesh: pile };
+}
 
-// 150 Knockable High-Poly Trees (shared geometry)
-(function buildTrees() {
+const crusherMeshes = buildCrusher();
+export const crusher: Crusher = {
+  x: CRUSHER_X,
+  z: CRUSHER_Z,
+  overburden: 0,
+  gravelStock: 40, // 40t starter gravel
+  rate: 4.0,       // 4 t/sec
+  rotor: crusherMeshes.rotor,
+  pileMesh: crusherMeshes.pileMesh
+};
+
+// 150 knockable high-poly trees with shared geometry.
+function buildTrees(): void {
   const trunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 3.2, 10);
   trunkGeo.translate(0, 1.6, 0);
   const tier1 = new THREE.ConeGeometry(2.1, 3.2, 10);
@@ -77,8 +85,12 @@ const crusher = {
   const tier3 = new THREE.ConeGeometry(1.05, 2.1, 10);
   tier3.translate(0, 6.8, 0);
 
-  let placed = 0, seed = 4219;
-  function rand() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+  let placed = 0;
+  let seed = 4219;
+  const rand = (): number => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
   while (placed < 150) {
     const tx = (rand() - 0.5) * 245;
     const tz = (rand() - 0.5) * 245;
@@ -102,14 +114,15 @@ const crusher = {
     trees.push({ mesh: g, x: tx, z: tz, fallen: false, fallAngle: 0, fallDir: 0 });
     placed++;
   }
-})();
+}
+buildTrees();
 
-// 7 Pickupable Supply Pallets & 2 Glowing Delivery Drop Zones
-const dropZones = [
+// Two glowing delivery drop zones.
+export const dropZones: DropZone[] = [
   { name: "PREP PLANT DROP ZONE", x: -42, z: 36, r: 5.5 },
   { name: "SERVICE YARD DROP ZONE", x: -12, z: 34, r: 5.5 }
 ];
-dropZones.forEach((dz) => {
+for (const dz of dropZones) {
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(dz.r - 0.45, dz.r, 32),
     new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
@@ -117,13 +130,14 @@ dropZones.forEach((dz) => {
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(dz.x, getTerrainHeight(dz.x, dz.z) + 0.08, dz.z);
   scene.add(ring);
-});
+}
 
+// Seven pickupable supply pallets.
 const palletNames = [
   "Hydraulic Parts", "Diesel Drums", "Roof Bolts",
   "Mine Filter Pack", "Crusher Belts", "Spare Teeth", "Coal Samples"
 ];
-const pallets = [];
+export const pallets: Pallet[] = [];
 palletNames.forEach((name, i) => {
   const px = -14 + (i % 4) * 3.4;
   const pz = 12 + Math.floor(i / 4) * 3.6;
@@ -139,4 +153,3 @@ palletNames.forEach((name, i) => {
   scene.add(g);
   pallets.push({ name, mesh: g, carriedBy: null, delivered: false });
 });
-

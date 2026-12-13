@@ -1,8 +1,11 @@
-"use strict";
-// =========================================================================
-// 7. TERRAIN ADHERENCE, ANTI-SUBMERSION CLAMP & COLLISIONS
-// =========================================================================
-function alignEquipmentToTerrain(u, alpha = 0.25, snap = false) {
+import { colliders, trees } from "./environment";
+import { getTerrainHeight, TERRAIN_SIZE } from "./terrain";
+import type { Unit } from "./types";
+import { units } from "./fleet";
+
+// 7. Terrain adherence, anti-submersion clamp and collisions.
+
+export function alignEquipmentToTerrain(u: Unit, alpha = 0.25, snap = false): void {
   const pos = u.root.position;
   if (u.isWalk) {
     const hy = getTerrainHeight(pos.x, pos.z);
@@ -14,14 +17,13 @@ function alignEquipmentToTerrain(u, alpha = 0.25, snap = false) {
   const sin = Math.sin(u.root.rotation.y);
   const cos = Math.cos(u.root.rotation.y);
   const hw = u.halfW, hl = u.halfL;
-  function sample(lx, lz) {
-    return getTerrainHeight(pos.x + lx * cos + lz * sin, pos.z - lx * sin + lz * cos);
-  }
+  const sample = (lx: number, lz: number): number =>
+    getTerrainHeight(pos.x + lx * cos + lz * sin, pos.z - lx * sin + lz * cos);
   const hC = getTerrainHeight(pos.x, pos.z);
   const hFL = sample(-hw, hl), hFR = sample(hw, hl);
   const hRL = sample(-hw, -hl), hRR = sample(hw, -hl);
 
-  // Anti-submersion crest clearance
+  // Anti-submersion crest clearance.
   const yTarget = Math.max(hC, (hFL + hFR + hRL + hRR) * 0.25) - 0.04;
   let nextY = snap ? yTarget : pos.y + (yTarget - pos.y) * alpha;
   if (nextY < yTarget - 0.12) nextY = yTarget;
@@ -33,10 +35,10 @@ function alignEquipmentToTerrain(u, alpha = 0.25, snap = false) {
   if (isFinite(roll)) u.root.rotation.z = snap ? roll : u.root.rotation.z + (roll - u.root.rotation.z) * alpha;
 }
 
-// Initial Spawn Snap for all 12 units
+// Initial spawn snap for all units.
 units.forEach((u) => alignEquipmentToTerrain(u, 1.0, true));
 
-function resolveCollisions(u) {
+export function resolveCollisions(u: Unit): void {
   const p = u.root.position;
   const lim = TERRAIN_SIZE * 0.47;
   p.x = Math.max(-lim, Math.min(lim, p.x));
@@ -47,12 +49,12 @@ function resolveCollisions(u) {
     const dist = Math.hypot(dx, dz);
     const minD = c.r + Math.max(u.halfW, u.halfL) * 0.7;
     if (dist > 0.01 && dist < minD) {
-      const push = (minD - dist);
+      const push = minD - dist;
       p.x += (dx / dist) * push;
       p.z += (dz / dist) * push;
     }
   }
-  // Knockable trees for heavy machines
+  // Knockable trees for heavy machines.
   if (!u.isWalk) {
     for (const tr of trees) {
       if (tr.fallen) continue;
@@ -64,4 +66,3 @@ function resolveCollisions(u) {
     }
   }
 }
-

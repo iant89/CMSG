@@ -1,26 +1,30 @@
-"use strict";
-// =========================================================================
-// 6. FLEET BUILDERS (11 ARTICULATED HEAVY MACHINES + WALK MODE)
-// =========================================================================
-const units = [];
-let cash = 25000;
-let totalCoal = 0;
+import * as THREE from "three";
+import type { Ht60, Spawn, Unit, UnitConfig } from "./types";
+import { MAT } from "./materials";
+import { scene } from "./renderer";
+import { getTerrainHeight } from "./terrain";
+import {
+  HydraulicCylinder2Phase, createClevisEar, createContouredDozerBlade, createContouredGraderMoldboard,
+  createLinkBar, createSculptedBucket, createSculptedCab, createUltraPolyTrackAssembly,
+  createUltraPolyWheel, makePin, solveCircleIntersection2D
+} from "./machines";
 
-function registerUnit(cfg) {
-  cfg.speed = 0;
-  cfg.fuel = 100;
-  cfg.wear = 0;
-  cfg.payload = 0;
-  cfg.mode = cfg.defaultMode || "DRIVE";
-  cfg.root.position.set(cfg.x, getTerrainHeight(cfg.x, cfg.z), cfg.z);
-  cfg.root.rotation.y = cfg.yaw || 0;
-  scene.add(cfg.root);
-  units.push(cfg);
-  return cfg;
+// 6. Fleet builders: the 11 articulated machines plus walk mode.
+
+export const units: Unit[] = [];
+export const economy = { cash: 25000, totalCoal: 0 };
+
+// Places a unit at its spawn point and registers it. Runtime state starts at rest with full fuel.
+export function registerUnit(cfg: UnitConfig, spawn: Spawn): void {
+  const unit = { ...cfg, speed: 0, fuel: 100, wear: 0, payload: 0 } as Unit;
+  unit.root.position.set(spawn.x, getTerrainHeight(spawn.x, spawn.z), spawn.z);
+  unit.root.rotation.y = spawn.yaw;
+  scene.add(unit.root);
+  units.push(unit);
 }
 
-// 1) EX-350 EXCAVATOR (Live 4-bar bucket linkage + 2-phase hydraulics)
-(function buildEX350() {
+// 1) EX-350 Excavator: live 4-bar bucket linkage with two-phase hydraulics.
+(function buildEX350(): void {
   const root = new THREE.Group();
   const tL = createUltraPolyTrackAssembly(4.4, 0.92, 0.68); tL.position.x = -1.25;
   const tR = createUltraPolyTrackAssembly(4.4, 0.92, 0.68); tR.position.x = 1.25;
@@ -63,7 +67,7 @@ function registerUnit(cfg) {
   bucket.position.set(0, -0.25, 0.45);
   bucketPivot.add(bucket);
 
-  // Cast Clevis Ears + 4-Bar H-Link & Dog-Bone Rocker
+  // Cast clevis ears, 4-bar H-link and dog-bone rocker.
   createClevisEar(house, 0.32, 0.48, 1.25, 1.1);
   createClevisEar(boomPivot, 0, 0.52, 2.1, 1.0);
   createClevisEar(stickPivot, 0, 0.25, 2.55, 0.9);
@@ -73,7 +77,7 @@ function registerUnit(cfg) {
   const powerLink = createLinkBar(0.72, 0.13, 0.13, MAT.steel);
   stickPivot.add(powerLink);
 
-  // Pin-to-Pin 2-Phase Hydraulics
+  // Pin-to-pin two-phase hydraulics.
   new HydraulicCylinder2Phase(makePin(house, 0.05, 0.5, 1.3), makePin(boomPivot, -0.25, 0.2, 2.05), 0.095);
   new HydraulicCylinder2Phase(makePin(house, 0.58, 0.5, 1.3), makePin(boomPivot, 0.25, 0.2, 2.05), 0.095);
   new HydraulicCylinder2Phase(makePin(boomPivot, 0, 0.58, 1.9), makePin(stickPivot, 0, 0.32, -0.45), 0.09);
@@ -83,11 +87,11 @@ function registerUnit(cfg) {
   const bucketTip = makePin(bucketPivot, 0, -0.35, 1.2);
   registerUnit({
     code: "EX-350", name: "EX-350 Excavator", role: "Heavy Coal & Overburden Digger",
-    root, x: 24, z: -14, yaw: -0.7, maxSpeed: 5.5, mass: 35, tracked: true,
-    halfW: 1.5, halfL: 2.2, defaultMode: "BOOM", capacity: 6,
+    root, mode: "BOOM", maxSpeed: 5.5, mass: 35, tracked: true,
+    halfW: 1.5, halfL: 2.2, capacity: 6,
     parts: { house, boomPivot, stickPivot, bucketPivot, hLink, powerLink, bucketTip },
     updateKinematics() {
-      // Solve 4-bar bucket linkage in stick-local YZ plane
+      // Solve the 4-bar bucket linkage in the stick-local YZ plane.
       const bAng = bucketPivot.rotation.x;
       const bx = 3.35 + Math.cos(bAng + 1.2) * 0.42;
       const by = Math.sin(bAng + 1.2) * 0.42;
@@ -96,11 +100,11 @@ function registerUnit(cfg) {
       powerLink.position.set(0, sol.y, sol.x);
       powerLink.rotation.x = -Math.atan2(by - sol.y, bx - sol.x);
     }
-  });
+  }, { x: 24, z: -14, yaw: -0.7 });
 })();
 
-// 2) HT-60 HAUL TRUCK (6 Grounded Mining Wheels + Twin Underbody 2-Phase Hoists + Auto Haul)
-(function buildHT60() {
+// 2) HT-60 haul truck: six grounded mining wheels, twin underbody hoists and auto haul.
+(function buildHT60(): void {
   const root = new THREE.Group();
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 7.6), MAT.steelDark);
   chassis.position.y = 1.45; chassis.castShadow = true;
@@ -112,22 +116,22 @@ function registerUnit(cfg) {
   exhaust.position.set(1.38, 3.2, 1.85);
   root.add(chassis, hood, cab, exhaust);
 
-  // 6 Grounded Mining Wheels (contact patch exact y = 0.0)
+  // Six grounded mining wheels (contact patch at y = 0).
   const wRad = 1.05;
-  const wheels = [];
-  const wPos = [
+  const wheels: THREE.Group[] = [];
+  const wPos: [number, number, number][] = [
     [-1.55, wRad, 2.45], [1.55, wRad, 2.45],
     [-1.45, wRad, -1.2], [1.45, wRad, -1.2],
     [-1.45, wRad, -3.25], [1.45, wRad, -3.25]
   ];
-  wPos.forEach(([wx, wy, wz]) => {
+  for (const [wx, wy, wz] of wPos) {
     const w = createUltraPolyWheel(wRad, 0.64);
     w.position.set(wx, wy, wz);
     root.add(w);
     wheels.push(w);
-  });
+  }
 
-  // Dump Bed with Rear Hinge Trunnion & Twin 2-Phase Hoists
+  // Dump bed with rear hinge trunnion and twin two-phase hoists.
   const bedPivot = new THREE.Group();
   bedPivot.position.set(0, 1.95, -3.5);
   root.add(bedPivot);
@@ -146,14 +150,15 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "HT-60", name: "HT-60 Haul Truck", role: "60t Off-Highway Coal Hauler",
-    root, x: 10, z: -6, yaw: 2.3, maxSpeed: 13.5, mass: 60, tracked: false,
-    halfW: 1.85, halfL: 3.9, capacity: 60, autoHaul: false, autoLeg: 0,
+    root, mode: "DRIVE", maxSpeed: 13.5, mass: 60, tracked: false,
+    halfW: 1.85, halfL: 3.9, capacity: 60,
+    autoHaul: false, autoLeg: 0,
     parts: { wheels, bedPivot, loadMesh }
-  });
+  }, { x: 10, z: -6, yaw: 2.3 });
 })();
 
-// 3) DZ-8 DOZER (Contoured Semi-U Blade + Push-Arms + Pitch Struts + Twin Lift Cylinders)
-(function buildDZ8() {
+// 3) DZ-8 dozer: contoured semi-U blade, push arms, pitch struts and twin lift cylinders.
+(function buildDZ8(): void {
   const root = new THREE.Group();
   const tL = createUltraPolyTrackAssembly(4.3, 1.05, 0.72); tL.position.x = -1.3;
   const tR = createUltraPolyTrackAssembly(4.3, 1.05, 0.72); tR.position.x = 1.3;
@@ -181,20 +186,23 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "DZ-8", name: "DZ-8 Bulldozer", role: "Heavy Overburden Dozer",
-    root, x: 18, z: 4, yaw: -1.1, maxSpeed: 7.2, mass: 38, tracked: true,
-    halfW: 1.9, halfL: 2.6, bladeCutting: false,
+    root, mode: "DRIVE", maxSpeed: 7.2, mass: 38, tracked: true,
+    halfW: 1.9, halfL: 2.6, capacity: 0, bladeCutting: false,
     parts: { armPivot, blade }
-  });
+  }, { x: 18, z: 4, yaw: -1.1 });
 })();
 
-// 4) WL-980 WHEEL LOADER (Live-Solved Z-Bar Bellcrank Linkage + Sculpted 7-Tooth Bucket)
-(function buildWL980() {
+// 4) WL-980 wheel loader: live-solved Z-bar bellcrank linkage with a sculpted 7-tooth bucket.
+(function buildWL980(): void {
   const root = new THREE.Group();
   const wRad = 0.88;
-  const wheels = [];
-  [[-1.35, wRad, 1.65], [1.35, wRad, 1.65], [-1.35, wRad, -1.65], [1.35, wRad, -1.65]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(wRad, 0.56); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
+  const wheels: THREE.Group[] = [];
+  for (const [wx, wy, wz] of [[-1.35, wRad, 1.65], [1.35, wRad, 1.65], [-1.35, wRad, -1.65], [1.35, wRad, -1.65]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(wRad, 0.56);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
   const body = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.15, 4.4), MAT.yellow);
   body.position.set(0, 1.45, -0.2); body.castShadow = true;
   const cab = createSculptedCab(1.55, 1.5, 1.65);
@@ -213,7 +221,7 @@ function registerUnit(cfg) {
   crossTube.position.set(0, -0.05, 1.45);
   armPivot.add(armL, armR, crossTube);
 
-  // Z-Bar Bellcrank & Push-Rod (Pass 5B)
+  // Z-bar bellcrank and push rod.
   const bellcrank = new THREE.Group();
   bellcrank.position.set(0, -0.05, 1.45);
   const bcMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.22), MAT.steelDark);
@@ -237,7 +245,7 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "WL-980", name: "WL-980 Wheel Loader", role: "High-Capacity Crusher & Truck Loader",
-    root, x: -16, z: 16, yaw: -2.2, maxSpeed: 11.5, mass: 32, tracked: false,
+    root, mode: "DRIVE", maxSpeed: 11.5, mass: 32, tracked: false,
     halfW: 1.6, halfL: 2.8, capacity: 12,
     parts: { wheels, armPivot, bucketPivot, bellcrank, pushRod, loadMesh },
     updateKinematics() {
@@ -250,17 +258,20 @@ function registerUnit(cfg) {
       pushRod.position.set(0, cy, cx);
       pushRod.rotation.x = -Math.atan2(by - cy, bx - cx);
     }
-  });
+  }, { x: -16, z: 16, yaw: -2.2 });
 })();
 
-// 5) MG-160 MOTOR GRADER (A-Frame Drawbar + Circle-Drive + Contoured Moldboard + Twin Lift & Sideshift)
-(function buildMG160() {
+// 5) MG-160 motor grader: A-frame drawbar, circle drive, contoured moldboard and lift/sideshift.
+(function buildMG160(): void {
   const root = new THREE.Group();
   const wRad = 0.68;
-  const wheels = [];
-  [[-1.15, wRad, 3.2], [1.15, wRad, 3.2], [-1.2, wRad, -1.5], [1.2, wRad, -1.5], [-1.2, wRad, -3.0], [1.2, wRad, -3.0]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(wRad, 0.42); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
+  const wheels: THREE.Group[] = [];
+  for (const [wx, wy, wz] of [[-1.15, wRad, 3.2], [1.15, wRad, 3.2], [-1.2, wRad, -1.5], [1.2, wRad, -1.5], [-1.2, wRad, -3.0], [1.2, wRad, -3.0]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(wRad, 0.42);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
   const rear = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.1, 3.2), MAT.yellow);
   rear.position.set(0, 1.35, -2.0); rear.castShadow = true;
   const gooseneck = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 4.6), MAT.yellow);
@@ -287,20 +298,23 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "MG-160", name: "MG-160 Motor Grader", role: "Haul Road Smoothing & Rut Restoration",
-    root, x: -4, z: 6, yaw: 0.95, maxSpeed: 11.0, mass: 19, tracked: false,
-    halfW: 1.55, halfL: 3.6, grading: false,
+    root, mode: "DRIVE", maxSpeed: 11.0, mass: 19, tracked: false,
+    halfW: 1.55, halfL: 3.6, capacity: 0, grading: false,
     parts: { wheels, drawbar, moldboard }
-  });
+  }, { x: -4, z: 6, yaw: 0.95 });
 })();
 
-// 6) SS-75 SKID STEER (Quick-Attach Bucket <-> Forks + Twin Lift & Tilt Hydraulics)
-(function buildSS75() {
+// 6) SS-75 skid steer: quick-attach bucket or forks, with twin lift and tilt hydraulics.
+(function buildSS75(): void {
   const root = new THREE.Group();
   const wRad = 0.44;
-  const wheels = [];
-  [[-0.86, wRad, 0.75], [0.86, wRad, 0.75], [-0.86, wRad, -0.75], [0.86, wRad, -0.75]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(wRad, 0.32); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
+  const wheels: THREE.Group[] = [];
+  for (const [wx, wy, wz] of [[-0.86, wRad, 0.75], [0.86, wRad, 0.75], [-0.86, wRad, -0.75], [0.86, wRad, -0.75]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(wRad, 0.32);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
   const body = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.92, 2.05), MAT.yellow);
   body.position.set(0, 0.82, -0.1); body.castShadow = true;
   const cab = createSculptedCab(1.18, 1.05, 1.25);
@@ -338,20 +352,23 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "SS-75", name: "SS-75 Skid Steer", role: "Compact Loader & Pallet Handler",
-    root, x: -9, z: 18, yaw: -1.6, maxSpeed: 9.5, mass: 4.5, tracked: false,
-    halfW: 1.05, halfL: 1.45, defaultMode: "BUCKET", carriedPallet: null,
+    root, mode: "BUCKET", maxSpeed: 9.5, mass: 4.5, tracked: false,
+    halfW: 1.05, halfL: 1.45, capacity: 0, carriedPallet: null,
     parts: { wheels, armPivot, attachPivot, bucket, forks, forkTip: makePin(attachPivot, 0, 0.05, 0.85) }
-  });
+  }, { x: -9, z: 18, yaw: -1.6 });
 })();
 
-// 7) TH-120 TELEHANDLER (Telescoping Boom + Pallet Forks + 2-Phase Hydraulics)
-(function buildTH120() {
+// 7) TH-120 telehandler: telescoping boom with pallet forks and two-phase hydraulics.
+(function buildTH120(): void {
   const root = new THREE.Group();
   const wRad = 0.62;
-  const wheels = [];
-  [[-1.15, wRad, 1.55], [1.15, wRad, 1.55], [-1.15, wRad, -1.55], [1.15, wRad, -1.55]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(wRad, 0.4); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
+  const wheels: THREE.Group[] = [];
+  for (const [wx, wy, wz] of [[-1.15, wRad, 1.55], [1.15, wRad, 1.55], [-1.15, wRad, -1.55], [1.15, wRad, -1.55]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(wRad, 0.4);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
   const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.85, 3.8), MAT.yellow);
   body.position.set(0, 1.02, 0); body.castShadow = true;
   const cab = createSculptedCab(1.0, 1.35, 1.55);
@@ -379,22 +396,28 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "TH-120", name: "TH-120 Telehandler", role: "Telescoping Logistics Forklift",
-    root, x: -19, z: 10, yaw: 1.1, maxSpeed: 10.5, mass: 11, tracked: false,
-    halfW: 1.3, halfL: 2.3, defaultMode: "DRIVE", carriedPallet: null, boomExt: 0,
+    root, mode: "DRIVE", maxSpeed: 10.5, mass: 11, tracked: false,
+    halfW: 1.3, halfL: 2.3, capacity: 0, carriedPallet: null, boomExt: 0,
     parts: { wheels, boomPivot, innerBoom, carriage, forkTip: makePin(carriage, 0, -0.22, 0.85) }
-  });
+  }, { x: -19, z: 10, yaw: 1.1 });
 })();
 
-// 8) BH-420 BACKHOE LOADER (Front Loader + Rear Articulated Backhoe Boom)
-(function buildBH420() {
+// 8) BH-420 backhoe loader: front loader plus rear articulated backhoe boom.
+(function buildBH420(): void {
   const root = new THREE.Group();
-  const wheels = [];
-  [[-1.05, 0.52, 1.45], [1.05, 0.52, 1.45]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(0.52, 0.34); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
-  [[-1.12, 0.78, -1.25], [1.12, 0.78, -1.25]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(0.78, 0.46); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
+  const wheels: THREE.Group[] = [];
+  for (const [wx, wy, wz] of [[-1.05, 0.52, 1.45], [1.05, 0.52, 1.45]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(0.52, 0.34);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
+  for (const [wx, wy, wz] of [[-1.12, 0.78, -1.25], [1.12, 0.78, -1.25]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(0.78, 0.46);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
   const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 3.2), MAT.yellow);
   body.position.set(0, 1.15, 0.15); body.castShadow = true;
   const cab = createSculptedCab(1.32, 1.48, 1.45);
@@ -436,20 +459,23 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "BH-420", name: "BH-420 Backhoe Loader", role: "Utility Trencher & Front Loader",
-    root, x: 4, z: 14, yaw: -0.4, maxSpeed: 11.2, mass: 9.5, tracked: false,
-    halfW: 1.3, halfL: 2.4, defaultMode: "FRONT",
+    root, mode: "FRONT", maxSpeed: 11.2, mass: 9.5, tracked: false,
+    halfW: 1.3, halfL: 2.4, capacity: 0,
     parts: { wheels, frontArm, fBucket, rearSwing, rearBoom, rearStick, rBucket }
-  });
+  }, { x: 4, z: 14, yaw: -0.4 });
 })();
 
-// 9) LT-500 LUBE & FUEL TRUCK
-(function buildLT500() {
+// 9) LT-500 lube and fuel truck.
+(function buildLT500(): void {
   const root = new THREE.Group();
   const wRad = 0.58;
-  const wheels = [];
-  [[-1.12, wRad, 2.2], [1.12, wRad, 2.2], [-1.12, wRad, -1.2], [1.12, wRad, -1.2], [-1.12, wRad, -2.5], [1.12, wRad, -2.5]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(wRad, 0.36); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
+  const wheels: THREE.Group[] = [];
+  for (const [wx, wy, wz] of [[-1.12, wRad, 2.2], [1.12, wRad, 2.2], [-1.12, wRad, -1.2], [1.12, wRad, -1.2], [-1.12, wRad, -2.5], [1.12, wRad, -2.5]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(wRad, 0.36);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
   const frame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.5, 6.4), MAT.steelDark);
   frame.position.y = 0.95;
   const cab = createSculptedCab(1.85, 1.45, 1.75, MAT.white);
@@ -463,20 +489,23 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "LT-500", name: "LT-500 Lube Truck", role: "Mobile Fuel & Lubrication Service",
-    root, x: -32, z: 32, yaw: 1.5, maxSpeed: 13.0, mass: 14, tracked: false,
-    halfW: 1.3, halfL: 3.3,
+    root, mode: "DRIVE", maxSpeed: 13.0, mass: 14, tracked: false,
+    halfW: 1.3, halfL: 3.3, capacity: 0,
     parts: { wheels }
-  });
+  }, { x: -32, z: 32, yaw: 1.5 });
 })();
 
-// 10) MT-450 MECHANIC SERVICE TRUCK (Knuckle-Boom Crane + Outriggers + Repair/Overhaul [R])
-(function buildMT450() {
+// 10) MT-450 mechanic truck: knuckle-boom service crane, outriggers and repair/overhaul.
+(function buildMT450(): void {
   const root = new THREE.Group();
   const wRad = 0.56;
-  const wheels = [];
-  [[-1.08, wRad, 2.1], [1.08, wRad, 2.1], [-1.08, wRad, -1.5], [1.08, wRad, -1.5]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(wRad, 0.36); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
+  const wheels: THREE.Group[] = [];
+  for (const [wx, wy, wz] of [[-1.08, wRad, 2.1], [1.08, wRad, 2.1], [-1.08, wRad, -1.5], [1.08, wRad, -1.5]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(wRad, 0.36);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
   const frame = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.48, 5.8), MAT.steelDark);
   frame.position.y = 0.92;
   const cab = createSculptedCab(1.8, 1.4, 1.7, MAT.white);
@@ -489,7 +518,7 @@ function registerUnit(cfg) {
   outR.position.set(1.12, 0.72, -2.35);
   root.add(frame, cab, body, outL, outR);
 
-  // Knuckle-Boom Service Crane
+  // Knuckle-boom service crane.
   const craneSlew = new THREE.Group();
   craneSlew.position.set(0.68, 2.22, -2.15);
   root.add(craneSlew);
@@ -516,20 +545,23 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "MT-450", name: "MT-450 Mechanic Truck", role: "Field Repair Crane & Overhaul Unit",
-    root, x: -24, z: 34, yaw: 1.9, maxSpeed: 13.5, mass: 11, tracked: false,
-    halfW: 1.25, halfL: 3.0, defaultMode: "DRIVE",
+    root, mode: "DRIVE", maxSpeed: 13.5, mass: 11, tracked: false,
+    halfW: 1.25, halfL: 3.0, capacity: 0,
     parts: { wheels, craneSlew, craneMain, craneJib, outL, outR }
-  });
+  }, { x: -24, z: 34, yaw: 1.9 });
 })();
 
-// 11) DT-20 STANDARD TRI-AXLE DUMP TRUCK (Chrome Exhaust + Front Telescopic Hoist + Gravel Spreader)
-(function buildDT20() {
+// 11) DT-20 tri-axle dump truck with crusher loading and gravel spreader.
+(function buildDT20(): void {
   const root = new THREE.Group();
   const wRad = 0.58;
-  const wheels = [];
-  [[-1.12, wRad, 2.45], [1.12, wRad, 2.45], [-1.12, wRad, -0.85], [1.12, wRad, -0.85], [-1.12, wRad, -2.15], [1.12, wRad, -2.15]].forEach(([wx, wy, wz]) => {
-    const w = createUltraPolyWheel(wRad, 0.38); w.position.set(wx, wy, wz); root.add(w); wheels.push(w);
-  });
+  const wheels: THREE.Group[] = [];
+  for (const [wx, wy, wz] of [[-1.12, wRad, 2.45], [1.12, wRad, 2.45], [-1.12, wRad, -0.85], [1.12, wRad, -0.85], [-1.12, wRad, -2.15], [1.12, wRad, -2.15]] as [number, number, number][]) {
+    const w = createUltraPolyWheel(wRad, 0.38);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
   const frame = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.48, 6.6), MAT.steelDark);
   frame.position.y = 0.94;
   const hood = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.95, 1.45), MAT.blue);
@@ -553,14 +585,14 @@ function registerUnit(cfg) {
 
   registerUnit({
     code: "DT-20", name: "DT-20 Dump Truck", role: "Tri-Axle Gravel Hauler & Road Spreader",
-    root, x: -34, z: 20, yaw: 0.4, maxSpeed: 14.5, mass: 22, tracked: false,
+    root, mode: "DRIVE", maxSpeed: 14.5, mass: 22, tracked: false,
     halfW: 1.35, halfL: 3.4, capacity: 20, spreading: false, bedTarget: 0,
     parts: { wheels, bedPivot, gravelMesh }
-  });
+  }, { x: -34, z: 20, yaw: 0.4 });
 })();
 
-// 12) WALK MODE (Site Foreman Avatar)
-(function buildWalk() {
+// 12) Walk mode: on-foot site foreman.
+(function buildWalk(): void {
   const root = new THREE.Group();
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.92, 12), MAT.yellow);
   torso.position.y = 1.08; torso.castShadow = true;
@@ -573,8 +605,18 @@ function registerUnit(cfg) {
   root.add(torso, legs, head, hat);
   registerUnit({
     code: "WALK", name: "Site Foreman (Walk)", role: "On-Foot Inspection & Unit Boarding",
-    root, x: -6, z: 12, yaw: 0, maxSpeed: 6.2, mass: 0.1, isWalk: true,
+    root, mode: "DRIVE", maxSpeed: 6.2, mass: 0.1, isWalk: true, tracked: false, capacity: 0,
     halfW: 0.45, halfL: 0.45, parts: {}
-  });
+  }, { x: -6, z: 12, yaw: 0 });
 })();
 
+// Narrowed lookup for the HT-60, used by the auto-haul and delivery logic.
+export function findHt60(): Ht60 | undefined {
+  return units.find((x): x is Ht60 => x.code === "HT-60");
+}
+
+// Wheel groups for any unit that has wheels; empty for the rest (lube truck and walk mode have some or none).
+export function wheelsOf(u: Unit): THREE.Group[] {
+  if ("wheels" in u.parts) return (u.parts as { wheels: THREE.Group[] }).wheels;
+  return [];
+}
