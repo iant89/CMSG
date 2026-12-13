@@ -16,7 +16,12 @@ describe("switching a haul truck to auto", () => {
     v.load[Mat.Coal] = 20;
     setMode(v, "auto");
     expect((v.ai as TruckAI).state).toBe("toDump");
-    for (let i = 0; i < 3000; i++) w.step(0.1);
+    // Stop as soon as it has delivered and emptied (the shovel may tamp loads, so cycle time varies).
+    for (let i = 0; i < 4000; i++) {
+      w.step(0.1);
+      if (w.stats.coalDeliveredT > 10 && totalVolume(v.load) < 1) break;
+    }
+    for (let i = 0; i < 100; i++) w.step(0.1);
     expect(w.stats.coalDeliveredT).toBeGreaterThan(10);
     expect(totalVolume(v.load)).toBeLessThan(1);
     expect(["toLoad", "toSpot", "loading", "backIn"]).toContain((v.ai as TruckAI).state);

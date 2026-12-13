@@ -1,4 +1,5 @@
 import { MATERIALS, Mat, MAT_COUNT, totalVolume } from "./materials";
+import { relaxBed, syncBed } from "./bedgrid";
 import { newShovelAI, newTruckAI, stepShovelAI, stepTruckAI, dumpLoad, type ShovelAI, type TruckAI } from "./ai";
 import type { RoadNetwork } from "./roads";
 import { anchorGrade, heldEdgeY, bladePass, groundPlane, planeY, dozerBladeOffset, dozerBladeTilt, graderBladeOffset, graderBladeAngle, DOZER_BLADE, GRADER_BLADE, type BladeResult } from "./earthwork";
@@ -53,6 +54,10 @@ export function setMode(v: Vehicle, mode: "idle" | "auto"): void {
 }
 
 export function stepVehicle(v: Vehicle, env: Env, roads: RoadNetwork, inp: VehicleInput, dt: number): void {
+  if (v.spec.hauler) {
+    syncBed(v);
+    relaxBed(v, dt);
+  }
   if (v.mode === "auto" && v.spec.code === "HT-60") return stepTruckAI(v, env, roads, dt);
   if (v.mode === "auto" && v.spec.code === "EX-350") return stepShovelAI(v, env, dt);
   if (v.mode === "player") return stepPlayerVehicle(v, env, inp, dt);

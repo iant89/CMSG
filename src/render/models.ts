@@ -2,6 +2,8 @@ import * as THREE from "three/webgpu";
 import { diggerDims, type Vehicle, type VehicleCode } from "../sim/vehicles";
 import { EX_DIMS, BH_DIMS } from "../sim/vehicles";
 import { Kit, Ram, anchor, mergeGeometries, triangleCount } from "./kit";
+import { BedLoad, type LoadBox } from "./bedLoad";
+import { BED_SPECS } from "../sim/bedgrid";
 import { DOZER_BLADE, GRADER_BLADE, dozerBladeOffset, dozerBladeTilt, graderBladeAngle, graderBladeOffset } from "../sim/earthwork";
 
 /**
@@ -224,20 +226,10 @@ function bucketShell(k: Kit, width: number, L: number, H: number, teeth: number)
   for (const s of [-1, 1]) k.box(0.06, 0.4, 0.35, M.steel, s * 0.25, H + 0.12, 0.12 * L);
 }
 
-/** Load heap inside a bed or bucket: a domed slab. */
-function heap(w: number, h: number, l: number, hi: boolean): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(w, h, l, hi ? 8 : 2, 1, hi ? 12 : 2);
-  const p = g.getAttribute("position");
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i);
-    if (y > 0) {
-      const dx = p.getX(i) / (w / 2);
-      const dz = p.getZ(i) / (l / 2);
-      p.setY(i, y + h * 0.6 * Math.max(0, 1 - dx * dx) * Math.max(0, 1 - dz * dz));
-    }
-  }
-  g.computeVertexNormals();
-  return g;
+/** Load area of a dump body, in the body group's local space, from the simulation's bed spec. */
+function bedBox(code: string, bed: THREE.Group): LoadBox {
+  const s = BED_SPECS[code]!;
+  return { w: s.w, l: s.l, cx: 0, cy: s.floorY - bed.position.y, cz: s.z0 - bed.position.z + s.l / 2, rimH: s.rimH, heapH: s.heapH };
 }
 
 function lampPair(k: Kit, x: number, y: number, z: number, size = 0.2, tail = false): void {
@@ -413,9 +405,8 @@ const buildExcavator: Builder = (hi) => {
   const kk = new Kit(hi);
   bucketShell(kk, 1.7, dims.Lk, 0.95, 5);
   kk.into(bucket);
-  const loadMesh = new THREE.Mesh(new THREE.SphereGeometry(0.75, hi ? 18 : 8, hi ? 12 : 6), M.load);
-  loadMesh.position.set(0, 0.4, dims.Lk * 0.4);
-  bucket.add(loadMesh);
+  const bucketLoad = new BedLoad({ w: 1.5, l: dims.Lk * 0.7, cx: 0, cy: 0.12, cz: dims.Lk * 0.5, rimH: 0.55, heapH: 0.3 }, hi);
+  bucket.add(bucketLoad.mesh);
   stick.add(bucket);
   boom.add(stick);
   house.add(boom);
@@ -436,27 +427,21 @@ const buildExcavator: Builder = (hi) => {
       boom.rotation.x = -d.boom;
       stick.rotation.x = -d.stick;
       bucket.rotation.x = -d.bucket;
-      loadMesh.visible = d.loadVol > 0.1;
-      loadMesh.scale.setScalar(0.4 + Math.min(1, d.loadVol / dims.cap) * 0.8);
+      bucketLoad.updateMix(d.load, dims.cap);
       updateRams(root, rams);
     },
   };
 };
 
 /** Shared dump-bed load heap and update logic for both hauler styles. */
-function haulerUpdate(root: THREE.Group, wheels: THREE.Group[], wr: number, bed: THREE.Group, bedFill: THREE.Mesh, fillMat: THREE.MeshStandardMaterial, bedH: number, rams: Ram[], steerWheels: boolean, front: THREE.Group | null) {
+function haulerUpdate(root: THREE.Group, wheels: THREE.Group[], wr: number, bed: THREE.Group, bedLoad: BedLoad, rams: Ram[], steerWheels: boolean, front: THREE.Group | null) {
   return (v: Vehicle, dt: number) => {
     rig(root, v);
     spinWheels(wheels, v, wr, dt, steerWheels ? v.steer : 0);
     if (front) front.rotation.y = v.steer * 0.8;
     bed.rotation.x = -v.j[0] * 0.95;
-    const cap = v.spec.capacity;
-    const vol = v.load.reduce((a, b) => a + b, 0);
-    bedFill.visible = vol > 0.3;
-    bedFill.scale.y = Math.max(0.1, Math.min(1.1, vol / cap)) * (bedH / 0.9);
-    // Tint load by dominant material coal vs spoil.
-    const coal = v.load[6]!;
-    fillMat.color.setHex(coal > vol * 0.5 ? 0x1b1b1f : 0x7a6a50);
+    // Empty unless material was actually loaded; looks like what was loaded, to percent of capacity.
+    bedLoad.updateBed(v);
     updateRams(root, rams);
   };
 }
@@ -576,18 +561,18 @@ function buildRigidHauler(hi: boolean): PartView {
     bk.slats(5, [0, -0.08, 0.6], [0, -0.08, bedLen - 0.4], [1.6, 0.16, 0.14], M.yellowDark);
     for (const s of [-1, 1]) bk.cyl(0.16, 0.16, 0.4, M.steel, s * 0.6, -0.05, 0.1, "x", 12);
   } else {
-    bk.box(bw, bedH, bedLen, body, 0, bedH / 2, bedLen / 2);
+    bk.box(bw, 0.14, bedLen, body, 0, 0.07, bedLen / 2);
+    for (const s of [-1, 1]) bk.box(0.12, bedH, bedLen, body, s * (bw / 2 - 0.06), bedH / 2, bedLen / 2);
+    bk.box(bw, bedH, 0.12, body, 0, bedH / 2, bedLen - 0.06);
     bk.box(bw, 0.14, canopyLen, body, 0, cy, bedLen + canopyLen / 2);
   }
   bk.into(bed);
-  const fillMat = M.load.clone();
-  const bedFill = new THREE.Mesh(heap(bw * 0.86, 0.5, bedLen * 0.85, hi), fillMat);
-  bedFill.position.set(0, bedH * 0.7, bedLen * 0.55);
-  bed.add(bedFill);
+  const bedLoad = new BedLoad(bedBox("HT-60", bed), hi);
+  bed.add(bedLoad.mesh);
   root.add(bed);
   const rams: Ram[] = [];
   if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.75, wr - 0.25, 0.4), anchor(bed, s * 0.75, -0.05, bedLen * 0.5), 0.17, 1.3, M.dark, M.chrome, true));
-  return { root, update: haulerUpdate(root, wheels, wr, bed, bedFill, fillMat, bedH, rams, true, null) };
+  return { root, update: haulerUpdate(root, wheels, wr, bed, bedLoad, rams, true, null) };
 }
 
 /**
@@ -697,16 +682,18 @@ function buildArticulatedHauler(hi: boolean): PartView {
     bk.slats(3, [0, 0.4, bedLen + 0.07], [0, bedH, bedLen + 0.07], [bw - 0.2, 0.08, 0.08], body);
     bk.slats(4, [0, -0.06, 0.5], [0, -0.06, bedLen - 0.3], [1.1, 0.14, 0.12], M.yellowDark);
     for (const s of [-1, 1]) bk.cyl(0.12, 0.12, 0.3, M.steel, s * 0.45, -0.05, 0.1, "x", 10);
-  } else bk.box(bw, bedH, bedLen, body, 0, bedH / 2, bedLen / 2);
+  } else {
+    bk.box(bw, 0.14, bedLen, body, 0, 0.07, bedLen / 2);
+    for (const s of [-1, 1]) bk.box(0.12, bedH, bedLen, body, s * (bw / 2 - 0.06), bedH / 2, bedLen / 2);
+    bk.box(bw, bedH, 0.12, body, 0, bedH / 2, bedLen - 0.06);
+  }
   bk.into(bed);
-  const fillMat = M.load.clone();
-  const bedFill = new THREE.Mesh(heap(bw * 0.8, 0.45, bedLen * 0.82, hi), fillMat);
-  bedFill.position.set(0, bedH * 0.7, bedLen * 0.55);
-  bed.add(bedFill);
+  const bedLoad = new BedLoad(bedBox("DT-20", bed), hi);
+  bed.add(bedLoad.mesh);
   root.add(bed);
   const rams: Ram[] = [];
   if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.75, wr + 0.2, 0.2), anchor(bed, s * (bw / 2 + 0.1), 0.6, bedLen * 0.5), 0.1, 1.2, M.dark, M.chrome, true));
-  return { root, update: haulerUpdate(root, wheels, wr, bed, bedFill, fillMat, bedH, rams, false, front) };
+  return { root, update: haulerUpdate(root, wheels, wr, bed, bedLoad, rams, false, front) };
 }
 
 const buildDozer: Builder = (hi) => {
@@ -869,9 +856,8 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
   if (hi) fk.slats(5, [-0.55, 0.3, 0], [0.55, 0.3, 0], [0.04, 0.6, 0.04], M.steel);
   fk.into(forks);
   forks.visible = false;
-  const loadMesh = new THREE.Mesh(new THREE.SphereGeometry(0.6 * s + 0.2, hi ? 16 : 8, hi ? 10 : 6), M.load);
-  loadMesh.position.set(0, 0.35, 0.5 * s);
-  bucket.add(bkt, loadMesh, forks);
+  const loadMesh = new BedLoad({ w: bw * 0.88, l: (1.5 * s + 0.5) * 0.72, cx: 0, cy: -0.02, cz: (1.5 * s + 0.5) * 0.45, rimH: (0.9 * s + 0.3) * 0.55, heapH: 0.25 * s }, hi);
+  bucket.add(bkt, loadMesh.mesh, forks);
   arm.add(bucket);
   root.add(arm);
   const rams: Ram[] = [];
@@ -884,7 +870,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
   let rBoom: THREE.Group | null = null;
   let rStick: THREE.Group | null = null;
   let rBucket: THREE.Group | null = null;
-  let rLoad: THREE.Mesh | null = null;
+  let rLoad: BedLoad | null = null;
   if (kind === "BH") {
     rear = new THREE.Group();
     rear.position.set(0, BH_DIMS.h, -L * 0.5);
@@ -931,9 +917,8 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
       rk.box(0.8, 0.5, 0.1, M.steel, 0, 0.25, 0.05);
     }
     rk.into(rBucket);
-    rLoad = new THREE.Mesh(new THREE.SphereGeometry(0.38, hi ? 14 : 8, hi ? 10 : 6), M.load);
-    rLoad.position.set(0, 0.25, 0.4);
-    rBucket.add(rLoad);
+    rLoad = new BedLoad({ w: 0.7, l: D.Lk * 0.7, cx: 0, cy: 0.08, cz: D.Lk * 0.5, rimH: 0.32, heapH: 0.2 }, hi);
+    rBucket.add(rLoad.mesh);
     rStick.add(rBucket);
     rBoom.add(rStick);
     rear.add(rBoom);
@@ -957,14 +942,15 @@ function loaderRig(kind: "WL" | "SS" | "BH", hi: boolean): PartView {
       bucket.rotation.x = v.j[1] * 0.9 + arm.rotation.x * 0.6;
       forks.visible = kind === "SS" && mode === "FORKS";
       bkt.visible = !forks.visible;
-      loadMesh.visible = !forks.visible && v.load.reduce((a, b) => a + b, 0) > 0.1;
+      if (forks.visible) loadMesh.mesh.visible = false;
+      else loadMesh.updateMix(v.load, v.spec.capacity);
       if (rear && rBoom && rStick && rBucket && v.digger) {
         const d = v.digger;
         rear.rotation.y = Math.PI + d.swing;
         rBoom.rotation.x = -d.boom;
         rStick.rotation.x = -d.stick;
         rBucket.rotation.x = -d.bucket;
-        if (rLoad) rLoad.visible = d.loadVol > 0.05;
+        if (rLoad) rLoad.updateMix(d.load, BH_DIMS.cap);
       }
       updateRams(root, rams);
     },

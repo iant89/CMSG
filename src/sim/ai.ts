@@ -6,6 +6,7 @@ import {
   DUMP_ANGLE, diggerDims, diggerTip, solveArm, stepDiggerJoints, stepDrive, bucketStep, wrapAngle, fwdOf,
   type DriveCmd, type Env, type Vehicle, type DiggerInput,
 } from "./vehicles";
+import { BED_SPECS, bedDrain, bedPeak, tampBed } from "./bedgrid";
 import { visibility } from "./weather";
 import { hopperRoom, receiveCoal, receiveReject } from "./plant";
 
@@ -505,6 +506,7 @@ export function dumpLoad(v: Vehicle, env: Env, ai: TruckAI | null, dt: number): 
   const vol = totalVolume(v.load);
   const rel = Math.min(vol, Math.max(0.02, 4.5 * dt));
   const f = rel / vol;
+  bedDrain(v, rel);
   const [fx, fz] = fwdOf(v.yaw);
   const n = ai ? ai.dumpN : 0;
   const tail = v.spec.halfL + 1.8;
@@ -546,7 +548,7 @@ export function dumpLoad(v: Vehicle, env: Env, ai: TruckAI | null, dt: number): 
 // ---------------------------------------------------------------------------------------------
 // Shovel operator (excavator). Plans dig / swing / dump cycles through inverse kinematics.
 // ---------------------------------------------------------------------------------------------
-export type ShovelPhase = "pick" | "reach" | "plunge" | "drag" | "lift" | "swingTo" | "dump" | "swingBack" | "relocate";
+export type ShovelPhase = "pick" | "reach" | "plunge" | "drag" | "lift" | "swingTo" | "dump" | "tamp" | "swingBack" | "relocate";
 
 export interface ShovelAI {
   phase: ShovelPhase;
@@ -564,8 +566,10 @@ export interface ShovelAI {
   stz: number;
   /** Consecutive dig passes that picked up (almost) nothing. */
   fail: number;
+  /** Seconds spent tamping the current load. */
+  tampT: number;
 }
-export const newShovelAI = (): ShovelAI => ({ phase: "pick", tx: 0, tz: 0, tipY: 0, surf: 0, drag: 0, t: 0, prevTip: { x: 0, y: 0, z: 0 }, cycles: 0, waiting: false, stx: 0, stz: 0, fail: 0 });
+export const newShovelAI = (): ShovelAI => ({ phase: "pick", tx: 0, tz: 0, tipY: 0, surf: 0, drag: 0, t: 0, prevTip: { x: 0, y: 0, z: 0 }, cycles: 0, waiting: false, stx: 0, stz: 0, fail: 0, tampT: 0 });
 
 function moveTo(cur: number, target: number, rate: number, dt: number): { v: number; done: boolean; u: number } {
   const e = target - cur;
@@ -747,9 +751,29 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
         stepDiggerJoints(v, { swing: 0, boom: 0, stick: 0, bucket: 0 }, env, dt);
       }
       if (d.loadVol < 0.02) {
-        ai.phase = "swingBack";
         ai.cycles++;
+        const tr = loadingTruck(v, env);
+        // A heap that stands proud of the walls is tamped down with the closed bucket so the next
+        // bucket has somewhere to go.
+        if (tr && needsLevelling(tr)) {
+          ai.phase = "tamp";
+          ai.tampT = 0;
+        } else ai.phase = "swingBack";
       }
+      break;
+    }
+    case "tamp": {
+      const truck = loadingTruck(v, env);
+      const s = truck ? BED_SPECS[truck.spec.code] : undefined;
+      if (!truck || !s || ai.tampT > 16 || bedPeak(truck) <= s.rimH + 0.05) {
+        ai.phase = "swingBack";
+        break;
+      }
+      v.msg = "Levelling load";
+      ai.tampT += dt;
+      const [tfx, tfz] = fwdOf(truck.yaw);
+      const along = s.z0 + s.l * 0.5 + Math.sin(ai.tampT * 0.8) * s.l * 0.35;
+      armToward(v, env, truck.x + tfx * along, truck.y + s.floorY + s.rimH + 0.05, truck.z + tfz * along, -1.7, null, dt);
       break;
     }
     case "swingBack": {
@@ -802,6 +826,10 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
   d.loadVol = totalVolume(d.load);
   bucketStep(env, v, { load: d.load, cap, rate: dims.rate, width: dims.bucketW, dir: fwdOf(tip.dir), tip, prev: ai.prevTip, open: tip.a3 > DUMP_ANGLE && ai.phase === "dump" && !!loadingTruck(v, env), canDig: ai.phase === "drag" || ai.phase === "plunge", requireTarget: true }, dt);
   d.loadVol = totalVolume(d.load);
+  if (ai.phase === "tamp") {
+    const tr = loadingTruck(v, env);
+    if (tr) tampBed(tr, tip.x, tip.y, tip.z, dims.bucketW * 0.5 + 0.3, dt);
+  }
   ai.prevTip = { x: tip.x, y: tip.y, z: tip.z };
   stepDrive(v, cmd, env, dt);
 }
@@ -836,6 +864,12 @@ function nearSpot(o: Vehicle, ex: Vehicle): boolean {
   const rx = Math.cos(ex.yaw);
   const rz = -Math.sin(ex.yaw);
   return Math.hypot(o.x - (ex.x + rx * 7.6), o.z - (ex.z + rz * 7.6)) < 5.5;
+}
+
+/** True when the load stands above the walls while the body still has room for more. */
+export function needsLevelling(truck: Vehicle): boolean {
+  const s = BED_SPECS[truck.spec.code];
+  return !!s && bedPeak(truck) > s.rimH + 0.2 && totalVolume(truck.load) < truck.spec.capacity - 1;
 }
 
 /** The haul truck currently spotted for loading (stopped near the excavator). */

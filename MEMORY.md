@@ -10,6 +10,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 | Type | Item | Status | Opened | Done | Why / notes | PR |
 |---|---|---|---|---|---|---|
+| enhancement | Truck beds empty unless loaded; load looks like the real material, heaps where the bucket lands, slumps, drains from tailgate; shovel tamps heaps level; buckets show real material and fill level | done, unverified | 2026-12-13 | 2026-12-13 | New `src/sim/bedgrid.ts` (6x10 cell heightfield per HT-60/DT-20 body, kept in step with `Vehicle.load` by `syncBed`), `src/render/bedLoad.ts` (separate attachable vertex-coloured mesh). Shovel AI has a `tamp` phase when the heap stands >0.2 m over the walls. Checked with WebGL screenshots only. Other loaders (WL-980, SS-75, BH-420) get the bucket fill but not a bed grid. | |
 | bug | Auto haul cycle stalls after ~16-20 loads; trucks jam at the loading spot | open (partial fix) | 2026-12-13 | | Row 2 load spot is inside the previous trench; trucks pin each other on the rim. Queueing added, still stalls. | #5 |
 | wrong-behavior | Loading bay: trucks should turn, queue, back in, and exit straight out of the pit | open | 2026-12-13 | | Loaded trucks loop around the excavator end. Needs a return loop or reverse-in stage point. | |
 | bug | Excavator stops with "Face exhausted" at the pit west end | open | 2026-12-13 | | Cause not yet investigated. | |
@@ -35,6 +36,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 ## Notes to future sessions
 
+- Truck load distribution lives in `Vehicle.bed` (`src/sim/bedgrid.ts`); `Vehicle.load` stays the source of truth for totals and `syncBed` rescales the grid to match. Any new code that adds material to a hauler should call `bedDeposit` too. Body geometry for the grid is in `BED_SPECS` and must match the model in `src/render/models.ts`.
 - Ian merges PRs himself; do not merge.
 - Models: `src/render/kit.ts` merges parts per material and has a `Ram` helper that keeps hydraulic rams attached each frame. Every machine builder takes `hi` and is built twice for LOD; LOD distances live in `QUALITY` in `view.ts`.
 - Thread/session model preferences and review process are kept in the coordinator's project memory, not in this repo.

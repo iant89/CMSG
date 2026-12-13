@@ -1,6 +1,7 @@
 import type { PlantState } from "./plant";
 import { MATERIALS, Mat, MAT_COUNT, newVolumes, totalVolume, mass, dominantMaterial, type Volumes } from "./materials";
 import type { Terrain } from "./terrain";
+import { bedDeposit, type BedGrid } from "./bedgrid";
 import { bucketCut, type GradeHold } from "./earthwork";
 import type { WeatherState } from "./weather";
 
@@ -113,6 +114,8 @@ export interface Vehicle {
   /** Selected control mode (spec.modes[modeIdx]). */
   modeIdx: number;
   load: Volumes;
+  /** Where the load sits inside a dump body (haulers only; kept in step with `load`). */
+  bed: BedGrid | null;
   /** Joint values, meaning depends on the machine (see vehicles view). */
   j: [number, number, number, number];
   digger: Digger | null;
@@ -135,7 +138,7 @@ export function createVehicle(id: string, code: VehicleCode, x: number, z: numbe
   const hasDigger = code === "EX-350" || code === "BH-420";
   const v: Vehicle = {
     id, spec, x, y: t.heightAt(x, z), z, yaw, pitch: 0, roll: 0, speed: 0, steer: 0, throttle: 0,
-    fuel: 100, wear: 0, mode: "idle", prevMode: "idle", modeIdx: 0, load: newVolumes(),
+    fuel: 100, wear: 0, mode: "idle", prevMode: "idle", modeIdx: 0, load: newVolumes(), bed: null,
     j: [0, 0, 0, 0], digger: hasDigger ? newDigger() : null, health: 1, odometer: 0, ai: null, msg: "", toolDrag: 0, grade: null,
   };
   if (code === "BH-420") v.digger!.swing = 0;
@@ -461,6 +464,7 @@ export function bucketStep(env: Env, owner: Vehicle, b: BucketCtx, dt: number): 
       const room = target.spec.capacity - totalVolume(target.load);
       const move = Math.min(room, rel);
       for (let i = 0; i < MAT_COUNT; i++) target.load[i]! += mix[i]! * (move / rel);
+      bedDeposit(target, b.tip.x, b.tip.z, mix, move);
       const spill = rel - move;
       if (spill > 1e-4) for (let i = 0; i < MAT_COUNT; i++) if (mix[i]! > 0) t.deposit(b.tip.x + 2.5, b.tip.z, mix[i]! * (spill / rel), i as Mat, 2);
       env.fx("rock", b.tip.x, b.tip.y - 0.5, b.tip.z, 1, dominantMaterial(mix));
