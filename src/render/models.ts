@@ -40,11 +40,15 @@ function cyl(rt: number, rb: number, h: number, m: THREE.Material, x = 0, y = 0,
   return mesh;
 }
 function wheel(r: number, w: number): THREE.Group {
+  // Outer group steers (yaw); the inner group spins about the axle, so the spin axis turns with the steering.
   const g = new THREE.Group();
+  const spin = new THREE.Group();
   const tyre = cyl(r, r, w, M.rubber, 0, 0, 0, "x", 20);
   const rim = cyl(r * 0.55, r * 0.55, w + 0.04, M.steel, 0, 0, 0, "x", 12);
   const lug = box(w + 0.02, r * 0.35, r * 0.35, M.dark);
-  g.add(tyre, rim, lug);
+  spin.add(tyre, rim, lug);
+  g.add(spin);
+  g.userData.spin = spin;
   return g;
 }
 function trackAssembly(len: number, w: number, h: number): THREE.Group {
@@ -77,7 +81,8 @@ function rig(root: THREE.Group, v: Vehicle) {
 function spinWheels(wheels: THREE.Group[], v: Vehicle, r: number, dt: number, steerFront = 0) {
   for (let i = 0; i < wheels.length; i++) {
     const w = wheels[i]!;
-    w.rotation.x += (v.speed * dt) / r;
+    const spin = (w.userData.spin as THREE.Object3D | undefined) ?? w;
+    spin.rotation.x += (v.speed * dt) / r;
     if (steerFront && w.userData.front) w.rotation.y = steerFront;
   }
 }
