@@ -21,7 +21,7 @@ export function Sheet({ ctl, snap, tab, setTab, close, settings, setSettings }: 
         <button className="x" onClick={close} aria-label="Close">✕</button>
       </div>
       <div className="sheet-body">
-        {tab === "overview" && <Overview snap={snap} />}
+        {tab === "overview" && <Overview ctl={ctl} snap={snap} />}
         {tab === "fleet" && <Fleet ctl={ctl} snap={snap} close={close} />}
         {tab === "map" && <MapView ctl={ctl} />}
         {tab === "menu" && <Menu ctl={ctl} snap={snap} settings={settings} setSettings={setSettings} />}
@@ -42,8 +42,9 @@ const Stat = ({ k, v, unit }: { k: string; v: string; unit?: string }) => (
   <div className="stat"><span>{k}</span><b>{v}</b>{unit && <i>{unit}</i>}</div>
 );
 
-function Overview({ snap }: { snap: Snapshot }) {
+function Overview({ ctl, snap }: { ctl: GameController; snap: Snapshot }) {
   const s = snap.stats;
+  const p = snap.plant;
   return (
     <>
       <div className="grid">
@@ -56,6 +57,16 @@ function Overview({ snap }: { snap: Snapshot }) {
         <Stat k="Fuel used" v={s.fuelUsed.toFixed(0)} unit="L" />
         <Stat k="Weather" v={`${snap.weather}, ${snap.tempC.toFixed(0)}°C`} />
       </div>
+      <h4 className="sub">Prep plant</h4>
+      <div className="grid">
+        <Stat k="Dump hopper" v={`${p.hopperT.toFixed(0)} / ${p.hopperCapT}`} unit="t" />
+        <Stat k="Feeder" v={p.feederOn ? p.feedTph.toFixed(0) : "Stopped"} unit={p.feederOn ? "t/h" : undefined} />
+        <Stat k="On feeder belt" v={p.beltT.toFixed(1)} unit="t" />
+        <Stat k="Clean coal stockpile" v={p.productT.toFixed(0)} unit="t" />
+        <Stat k="Clean coal produced" v={p.producedT.toFixed(0)} unit="t" />
+        <Stat k="Refuse" v={p.rejectT.toFixed(0)} unit="t" />
+      </div>
+      <button className="wide" onClick={() => ctl.toggleFeeder()}>{p.feederOn ? "Stop feeder" : "Start feeder"}</button>
       <details open>
         <summary>Grandfather&apos;s note</summary>
         <p className="note">

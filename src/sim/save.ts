@@ -6,6 +6,7 @@ import { createVehicle, type Vehicle, type VehicleCode } from "./vehicles";
 import { World } from "./world";
 import { LAYER_COUNT } from "./materials";
 import type { WeatherState } from "./weather";
+import { loadPlant, savePlant, type PlantState } from "./plant";
 
 /** Versioned persistence (SRS 22). Terrain is stored as a delta against the generated world. */
 export const SAVE_VERSION = 1;
@@ -18,6 +19,8 @@ export interface SaveFile {
   timeScale: number;
   weather: WeatherState;
   stats: World["stats"];
+  /** Optional so saves written before the plant existed still load. */
+  plant?: PlantState;
   player: World["player"];
   vehicles: SavedVehicle[];
   terrain: { n: number; changed: number; data: string };
@@ -99,6 +102,7 @@ export function serialize(w: World): SaveFile {
     timeScale: w.timeScale,
     weather: { ...w.weather },
     stats: { ...w.stats },
+    plant: savePlant(w.plant),
     player: { ...w.player },
     vehicles: w.vehicles.map((v) => ({
       id: v.id, code: v.spec.code, x: v.x, z: v.z, yaw: v.yaw, fuel: v.fuel, wear: v.wear,
@@ -118,6 +122,7 @@ export function deserialize(w: World, s: SaveFile): void {
   w.timeScale = s.timeScale;
   Object.assign(w.weather, s.weather);
   Object.assign(w.stats, s.stats);
+  loadPlant(w.plant, s.plant);
   Object.assign(w.player, s.player);
   w.vehicles.length = 0;
   for (const sv of s.vehicles) {
@@ -139,7 +144,7 @@ export function deserialize(w: World, s: SaveFile): void {
       const ai = v.ai as TruckAI;
       ai.cargoDest = sv.truck.cargoDest;
       ai.loads = sv.truck.loads;
-      ai.state = sv.truck.state === "dumping" || sv.truck.state === "toDump" || sv.truck.state === "loading" || sv.truck.state === "toLoad" ? (sv.truck.state as TruckAI["state"]) : "toLoad";
+      ai.state = sv.truck.state === "hopperWait" ? "toDump" : sv.truck.state === "dumping" || sv.truck.state === "toDump" || sv.truck.state === "loading" || sv.truck.state === "toLoad" ? (sv.truck.state as TruckAI["state"]) : "toLoad";
     }
     if (sv.code === "EX-350" && sv.mode === "auto") v.ai = newShovelAI();
   }

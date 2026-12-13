@@ -7,6 +7,7 @@ import {
   type DriveCmd, type Env, type Vehicle, type DiggerInput,
 } from "./vehicles";
 import { visibility } from "./weather";
+import { hopperRoom, receiveCoal, receiveReject } from "./plant";
 
 /** Autonomous operators: road-following haul trucks and a shovel operator (SRS 12). */
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -14,7 +15,10 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 // ---------------------------------------------------------------------------------------------
 // Haul truck
 // ---------------------------------------------------------------------------------------------
-export type TruckState = "park" | "toLoad" | "toSpot" | "loading" | "toDump" | "dumping" | "noRoute" | "refuel";
+export type TruckState =
+  | "park" | "toLoad" | "toSpot" | "loading" | "toDump" | "dumping" | "noRoute" | "refuel"
+  /** Coal plant: waiting at the staging point, reversing onto the dump pocket, pulling out after tipping. */
+  | "hopperWait" | "toHopper" | "pullOut";
 
 export interface TruckAI {
   state: TruckState;
@@ -229,7 +233,44 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
             ai.idx = 0;
             ai.state = "toSpot";
           } else ai.state = "loading";
-        } else ai.state = "dumping";
+        } else if (ai.cargoDest === "STOCK" && env.plant) ai.state = "hopperWait";
+        else ai.state = "dumping";
+      }
+      break;
+    }
+    case "hopperWait": {
+      // Staging point beside the dump pocket: one truck on the pocket at a time, and only when the
+      // hopper has room for the load.
+      cmd.brake = 1;
+      const tons = (v.load[Mat.Coal]! * MATERIALS[Mat.Coal]!.density) / 1000;
+      const busy = pocketBusy(v, env);
+      const room = env.plant ? hopperRoom(env.plant) : Infinity;
+      v.msg = busy ? "Waiting for dump pocket" : room < tons * 0.9 ? "Waiting: hopper full" : "Reversing to dump pocket";
+      if (!busy && room >= tons * 0.9 && Math.abs(v.speed) < 0.3) {
+        ai.route = { nodeIds: [], pts: hookPath(v.x, v.z), length: 0 };
+        ai.idx = 0;
+        ai.timer = 0;
+        ai.state = "toHopper";
+      }
+      break;
+    }
+    case "toHopper": {
+      v.msg = "Reversing to dump pocket";
+      if (!ai.route || reverseFollow(v, ai, cmd) || ai.timer > 60) {
+        ai.route = null;
+        ai.timer = 0;
+        cmd.throttle = 0;
+        cmd.brake = 1;
+        ai.state = "dumping";
+      }
+      break;
+    }
+    case "pullOut": {
+      v.msg = "Pulling out of dump pocket";
+      if (!ai.route || follow(v, ai, env, cmd, false) || ai.idx >= ai.route.pts.length - 3) {
+        ai.route = null;
+        ai.state = "toLoad";
+        planTo(v, ai, roads, "LOAD");
       }
       break;
     }
@@ -292,6 +333,12 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
         env.stats.loadsHauled++;
         ai.state = "toLoad";
         ai.route = null;
+        if (atPocket(v)) {
+          // Drive forward out of the pocket and swing west onto the plant road.
+          ai.route = { nodeIds: [], pts: pullOutPath(v.x, v.z), length: 0 };
+          ai.idx = 0;
+          ai.state = "pullOut";
+        }
       }
       break;
     }
@@ -342,38 +389,154 @@ function routeBlocked(r: Route, _roads: RoadNetwork): boolean {
   return (r.edges ?? []).some((e) => e.blocked || e.closed);
 }
 
-/** Tip the bed: coal at the stock yard is delivered; everything else is spoiled on the dump. */
+// ---------------------------------------------------------------------------------------------
+// Dump pocket manoeuvre. The truck stops at the staging point heading east, reverses round a hook
+// into the stance (facing south, tail over the grizzly), tips, then pulls forward and swings west.
+// ---------------------------------------------------------------------------------------------
+const PL = LAYOUT.plant;
+
+/** Reversing path from the truck's position to the tipping stance. */
+export function hookPath(x0: number, z0: number): { x: number; z: number; h: number }[] {
+  const S = PL.stance;
+  const R = PL.hookR;
+  // Quarter circle from the road (heading east) to 3 m short of the stance (heading north), then straight.
+  const cx = S.x + R;
+  const cz = S.z - 3;
+  const pts: { x: number; z: number; h: number }[] = [{ x: x0, z: z0, h: 0 }];
+  const n = 16;
+  for (let i = 0; i <= n; i++) {
+    const a = (Math.PI / 2) * (i / n); // 0: south of centre, PI/2: west of centre
+    pts.push({ x: cx - R * Math.sin(a), z: cz - R * Math.cos(a), h: 0 });
+  }
+  pts.push({ x: S.x, z: S.z - 1.5, h: 0 }, { x: S.x, z: S.z, h: 0 });
+  return pts;
+}
+
+/** Forward path out of the stance: south, then a right-hand swing to head west along the plant road. */
+export function pullOutPath(x0: number, z0: number): { x: number; z: number; h: number }[] {
+  const R = PL.hookR;
+  const cx = PL.stance.x - R;
+  const cz = PL.stance.z - 3;
+  const pts: { x: number; z: number; h: number }[] = [{ x: x0, z: z0, h: 0 }, { x: PL.stance.x, z: cz, h: 0 }];
+  const n = 12;
+  for (let i = 1; i <= n; i++) {
+    const a = (Math.PI / 2) * (i / n);
+    pts.push({ x: cx + R * Math.cos(a), z: cz - R * Math.sin(a), h: 0 });
+  }
+  return pts;
+}
+
+/** True when the truck is standing in (or near) the tipping stance. */
+export function atPocket(v: Vehicle): boolean {
+  return Math.hypot(v.x - PL.stance.x, v.z - PL.stance.z) < 4.5;
+}
+
+/** Another truck is reversing onto, tipping at, or still standing on the dump pocket. */
+function pocketBusy(v: Vehicle, env: Env): boolean {
+  return env.vehicles.some((o) => {
+    if (o === v || !o.spec.hauler) return false;
+    const st = (o.ai as TruckAI | null)?.state;
+    if (st === "toHopper" || (st === "pullOut" && Math.hypot(o.x - PL.stance.x, o.z - PL.stance.z) < 9)) return true;
+    return Math.hypot(o.x - PL.stance.x, o.z - PL.stance.z) < 6;
+  });
+}
+
+/** Pure pursuit while reversing along ai.route. Returns true once stopped at the end. */
+function reverseFollow(v: Vehicle, ai: TruckAI, cmd: DriveCmd): boolean {
+  const pts = ai.route!.pts;
+  let best = ai.idx;
+  let bd = Infinity;
+  for (let i = ai.idx; i < Math.min(pts.length, ai.idx + 8); i++) {
+    const d = Math.hypot(pts[i]!.x - v.x, pts[i]!.z - v.z);
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  }
+  ai.idx = best;
+  const ld = 3.2;
+  let ti = ai.idx;
+  let acc = 0;
+  while (ti < pts.length - 1 && acc < ld) {
+    acc += Math.hypot(pts[ti + 1]!.x - pts[ti]!.x, pts[ti + 1]!.z - pts[ti]!.z);
+    ti++;
+  }
+  const end = pts[pts.length - 1]!;
+  let remain = Math.hypot(pts[ai.idx]!.x - v.x, pts[ai.idx]!.z - v.z);
+  for (let i = ai.idx; i < pts.length - 1; i++) remain += Math.hypot(pts[i + 1]!.x - pts[i]!.x, pts[i + 1]!.z - pts[i]!.z);
+  // Past the end of the path (measured along the truck's tail direction): stop.
+  const [fx, fz] = fwdOf(v.yaw);
+  const behind = -((end.x - v.x) * fx + (end.z - v.z) * fz);
+  if (ai.idx >= pts.length - 2 && behind < 0.3) remain = 0;
+  // Aim with the tail: the truck's "heading" while reversing is yaw + PI; steering acts mirrored.
+  let tp = pts[ti]!;
+  if (remain < ld) {
+    // Near the end, aim at a point beyond the stance along the last segment so the truck straightens.
+    const a = pts[pts.length - 2]!;
+    const ex = end.x - a.x;
+    const ez = end.z - a.z;
+    const el = Math.hypot(ex, ez) || 1;
+    tp = { x: end.x + (ex / el) * ld, z: end.z + (ez / el) * ld, h: 0 };
+  }
+  const dx = tp.x - v.x;
+  const dz = tp.z - v.z;
+  const alpha = wrapAngle(Math.atan2(dx, dz) - (v.yaw + Math.PI));
+  const dist = Math.max(1.5, Math.hypot(dx, dz));
+  const steer = Math.atan2(2 * v.spec.wheelbase * Math.sin(alpha), dist);
+  cmd.steer = clamp(-steer / v.spec.maxSteer, -1, 1);
+  const vt = Math.min(1.8, Math.sqrt(2 * 0.8 * Math.max(0, remain - 0.2)) + 0.15);
+  if (remain <= 0.25) {
+    cmd.throttle = 0;
+    cmd.brake = 1;
+    return Math.abs(v.speed) < 0.2;
+  }
+  const err = -vt - v.speed; // negative speed is reverse
+  cmd.throttle = clamp(err * 0.7, -1, 0);
+  cmd.brake = err > 0.5 ? clamp(err * 0.4, 0, 1) : 0;
+  return false;
+}
+
+/**
+ * Tip the bed. Over the dump pocket, coal drops through the grizzly into the plant hopper (rock is
+ * screened off to refuse); anywhere else the load is spoiled on the ground.
+ */
 export function dumpLoad(v: Vehicle, env: Env, ai: TruckAI | null, dt: number): void {
   const t = env.terrain;
   const vol = totalVolume(v.load);
   const rel = Math.min(vol, Math.max(0.02, 4.5 * dt));
   const f = rel / vol;
   const [fx, fz] = fwdOf(v.yaw);
-  const nearStock = Math.hypot(v.x - LAYOUT.stockNode.x, v.z - LAYOUT.stockNode.z) < 16;
   const n = ai ? ai.dumpN : 0;
-  const off = 1.2 * (n % 5) - 2.4;
-  const bx = v.x - fx * (v.spec.halfL + 1.8) + fz * off;
-  const bz = v.z - fz * (v.spec.halfL + 1.8) - fx * off;
-  const coal = v.load[Mat.Coal]!;
+  const tail = v.spec.halfL + 1.8;
+  const px = v.x - fx * tail;
+  const pz = v.z - fz * tail;
+  const reach = PL.pocketHalf + 0.9;
+  const overPocket = !!env.plant && Math.abs(px - PL.hopper.x) < reach && Math.abs(pz - PL.hopper.z) < reach;
+  const off = overPocket ? 0 : 1.2 * (n % 5) - 2.4;
+  const bx = px + fz * off;
+  const bz = pz - fx * off;
   for (let i = 0; i < MAT_COUNT; i++) {
     const part = v.load[i]! * f;
     if (part <= 0) continue;
     v.load[i]! -= part;
-    if (nearStock) {
-      // Receiving hopper: coal is delivered; any rock or soil mixed in is rejected as plant waste.
+    const tons = (part * MATERIALS[i]!.density) / 1000;
+    if (overPocket && env.plant) {
       if (i === Mat.Coal) {
-        const tons = (part * MATERIALS[Mat.Coal]!.density) / 1000;
-        env.stats.coalDeliveredT += tons;
-        env.stats.cash += tons * 85;
-      } else env.stats.spoilDumpedM3 += part;
-      env.fx("coal", bx, t.heightAt(bx, bz) + 1, bz, 1);
+        const took = receiveCoal(env.plant, tons);
+        env.stats.coalDeliveredT += took;
+        // A full hopper overflows: the spill lands in the pocket mouth.
+        if (took < tons) t.deposit(bx, bz, (part * (tons - took)) / tons, Mat.Coal, 2.4);
+      } else {
+        receiveReject(env.plant, tons);
+        env.stats.spoilDumpedM3 += part;
+      }
+      env.fx("coal", bx, t.heightAt(bx, bz) + 1.5, bz, 1);
     } else {
       t.deposit(bx, bz, part, i as Mat, 2.2 + Math.cbrt(vol) * 0.5);
       env.stats.spoilDumpedM3 += part;
       env.fx("dust", bx, t.heightAt(bx, bz) + 1, bz, 1);
     }
   }
-  void coal;
   if (totalVolume(v.load) < 0.02) {
     v.load.fill(0);
     if (ai) ai.dumpN++;

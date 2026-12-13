@@ -16,7 +16,7 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | 8 | Touchscreen excavator controls | ✅ *manual* | Dual sticks (swing/stick, bucket/boom), DIG/DRIVE mode. |
 | 9 | Functioning haul truck | ✅ | Power/traction/grade/brake dynamics, bed tipping, fuel. Gearbox is simplified (forward/reverse only). |
 | 10 | Excavated material loading | ✅ | Bucket → truck bed with capacity and spill (tested). |
-| 11 | Material transportation | ✅ | Typed load carried; coal vs overburden routed to stock yard vs spoil dump. |
+| 11 | Material transportation | ✅ | Typed load carried; coal trucks reverse onto the plant dump pocket and tip through the grizzly, overburden goes to the spoil dump. |
 | 12 | Material dumping | ✅ | Tipped bed builds spoil piles on terrain; coal is delivered and counted. |
 | 13 | Functional road network | ✅ | 7-edge graph, graded road bed, 12% max grade, one-way loading loop. |
 | 14 | Autonomous road-following navigation | ✅ | A* + pure pursuit, right-hand lanes, traffic stops, stuck/deadlock recovery, re-plan when an edge is blocked (tested). |
@@ -57,7 +57,7 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | Employees, shifts, fatigue | ❌ |
 | MSHA inspections | ❌ |
 | Economy | 🟡 cash, coal sales at $85/t, fuel/repair costs only |
-| Coal processing plant & quality tracking | ❌ (a visual plant and stockpile only) |
+| Coal processing plant & quality tracking | 🟡 Dump pocket hopper (160 t) → underground vibrating feeder → tunnel/gallery belt → crush/screen/wash (86% yield) → clean coal stockpile and refuse (src/sim/plant.ts). Feeder start/stop on the Mine tab. Clean coal is sold as produced. No coal quality (ash/sulfur), product shipping or plant breakdowns yet. |
 | Maintenance (failures, parts) | 🟡 wear → derate; no failures or parts |
 | Audio | ❌ |
 | Property expansion, contracts, finance screens | ❌ |

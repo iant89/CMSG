@@ -7,6 +7,7 @@ import { initialWeather, setWeather, stepWeather, wetnessTarget, type WeatherKin
 import { emptyInput, setMode, stepVehicle, type VehicleInput } from "./controls";
 import { createVehicle, newStats, type Env, type FxKind, type Stats, type Vehicle, type VehicleCode } from "./vehicles";
 import { LAYER_COUNT, type Mat } from "./materials";
+import { newPlant, stepPlant, PLANT, type PlantState } from "./plant";
 
 /** Default start: early morning in mid October at the property. */
 export const START_UTC_MS = Date.UTC(2025, 9, 14, 12, 15, 0);
@@ -61,6 +62,8 @@ export class World {
   player: Player;
   weather: WeatherState;
   stats: Stats = newStats();
+  /** Coal preparation plant fed by the dump pocket and underground feeder. */
+  plant: PlantState = newPlant();
   utcMs = START_UTC_MS;
   /** Game seconds per real second. */
   timeScale = 60;
@@ -93,6 +96,7 @@ export class World {
       vehicles: this.vehicles,
       weather: this.weather,
       stats: this.stats,
+      plant: this.plant,
       fx: (k, x, y, z, n, m) => this.fx(k, x, y, z, n, m),
       rand: this.rand,
     };
@@ -248,6 +252,8 @@ export class World {
       const inp = v.mode === "player" ? controlInput : emptyInput();
       stepVehicle(v, this.env, this.roads, inp, dt);
     }
+    // Clean coal off the plant is sold as it reaches the product stockpile.
+    this.stats.cash += stepPlant(this.plant, dt) * PLANT.pricePerT;
     this.terrain.relax(250);
     this.roadTimer += dt;
     if (this.roadTimer > 2) {

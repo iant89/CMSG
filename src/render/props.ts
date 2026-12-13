@@ -7,11 +7,9 @@ import { M } from "./models";
 
 /** Static site structures and vegetation, each with a high- and low-detail build. */
 const steel = new THREE.MeshStandardMaterial({ color: 0x7b8088, roughness: 0.5, metalness: 0.6 });
-const cladding = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.7 });
 const shedMat = new THREE.MeshStandardMaterial({ color: 0x8a949c, roughness: 0.8, metalness: 0.3 });
 const roofMat = new THREE.MeshStandardMaterial({ color: 0x4d5560 });
 const tankMat = new THREE.MeshStandardMaterial({ color: 0xc23b22, roughness: 0.6 });
-const beltMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
 const concrete = new THREE.MeshStandardMaterial({ color: 0xa8a49c, roughness: 0.95 });
 const safety = new THREE.MeshStandardMaterial({ color: 0xf0b400, roughness: 0.6 });
 
@@ -24,92 +22,6 @@ const finish = (g: THREE.Group) => {
   });
   return g;
 };
-
-/** Coal preparation plant: building, truck hopper and inclined conveyor. */
-export function buildPlant(t: Terrain, hi: boolean): THREE.Group {
-  const k = new Kit(hi);
-  const { x, z } = LAYOUT.stockNode;
-  const y = t.heightAt(x, z);
-  const bx = x + 4;
-  const bz = z - 12;
-  if (!hi) {
-    k.box(12, 14, 12, cladding, bx, y + 7, bz);
-    k.cyl(5, 2, 4, steel, x - 5, y + 3, z - 4, "y", 10);
-    k.add(new THREE.BoxGeometry(1.4, 0.5, 24), beltMat, x + 4, y + 8, z + 2, -0.28);
-    return finish(k.into(new THREE.Group()));
-  }
-  // Building: plinth, clad body with ribs and window bands, roof deck with rail and vents.
-  k.box(12.6, 0.6, 12.6, concrete, bx, y + 0.3, bz);
-  k.box(12, 14, 12, cladding, bx, y + 7, bz);
-  for (const s of [-1, 1]) {
-    k.slats(13, [bx - 5.5, y + 7, bz + s * 6.04], [bx + 5.5, y + 7, bz + s * 6.04], [0.12, 13.6, 0.08], steel);
-    k.slats(13, [bx + s * 6.04, y + 7, bz - 5.5], [bx + s * 6.04, y + 7, bz + 5.5], [0.08, 13.6, 0.12], steel);
-    for (const wy of [5, 10]) {
-      k.box(10.5, 1.0, 0.05, M.glass, bx, y + wy, bz + s * 6.1);
-      k.box(0.05, 1.0, 10.5, M.glass, bx + s * 6.1, y + wy, bz);
-    }
-  }
-  k.box(12.4, 0.4, 12.4, roofMat, bx, y + 14.2, bz);
-  k.rail([[bx - 6, y + 15.4, bz - 6], [bx + 6, y + 15.4, bz - 6], [bx + 6, y + 15.4, bz + 6], [bx - 6, y + 15.4, bz + 6], [bx - 6, y + 15.4, bz - 6]], y + 14.4, safety, 0.04);
-  k.rbox(3, 1.6, 3, steel, bx - 2.5, y + 15.2, bz - 2, 0.15);
-  k.cyl(0.6, 0.6, 3, steel, bx + 3, y + 15.9, bz - 3, "y", 16);
-  k.cyl(0.75, 0.75, 0.25, steel, bx + 3, y + 17.5, bz - 3, "y", 16);
-  // Doors and stair tower on the east face.
-  k.box(4, 4.5, 0.1, roofMat, bx - 2, y + 2.85, bz + 6.1);
-  k.slats(9, [bx - 2, y + 1, bz + 6.16], [bx - 2, y + 4.8, bz + 6.16], [3.9, 0.05, 0.03], steel);
-  const sx = bx + 7.2;
-  for (let f = 0; f < 4; f++) {
-    const y0 = y + 0.6 + f * 3.4;
-    const dir = f % 2 === 0 ? 1 : -1;
-    k.beam([sx, y0, bz - dir * 4], [sx, y0 + 3.4, bz + dir * 4], 1.0, 0.12, steel);
-    k.box(1.4, 0.12, 1.4, steel, sx, y0 + 3.4, bz + dir * 4.6);
-    k.tube([sx + 0.55, y0 + 1.0, bz - dir * 4], [sx + 0.55, y0 + 4.4, bz + dir * 4], 0.04, safety);
-  }
-  for (const dz of [-5.3, 5.3]) k.tube([sx + 0.6, y, bz + dz], [sx + 0.6, y + 14, bz + dz], 0.09, steel);
-  // Truck dump hopper with legs, rim and grizzly bars.
-  const hx = x - 5;
-  const hz = z - 4;
-  k.cyl(5, 2, 4, steel, hx, y + 3, hz, "y", 32, true);
-  k.add(new THREE.TorusGeometry(5, 0.15, 8, 40).rotateX(Math.PI / 2), steel, hx, y + 5, hz);
-  k.slats(9, [hx - 4, y + 5.05, hz], [hx + 4, y + 5.05, hz], [0.12, 0.12, 8.5], M.dark);
-  k.cyl(2, 2, 0.6, steel, hx, y + 0.7, hz, "y", 24);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    k.tube([hx + Math.cos(a) * 3.8, y, hz + Math.sin(a) * 3.8], [hx + Math.cos(a) * 3.8, y + 4.4, hz + Math.sin(a) * 3.8], 0.18, steel);
-  }
-  k.box(9, 0.9, 1.0, concrete, hx, y + 0.45, hz + 5.5);
-  // Inclined conveyor with truss, walkway, hood and support bents.
-  const tilt = 0.28;
-  const cx = x + 4;
-  const P = (u: number, dy = 0, dx = 0): [number, number, number] => [cx + dx, y + 8 + Math.sin(tilt) * u + dy * Math.cos(tilt), z + 2 + Math.cos(tilt) * u - dy * Math.sin(tilt)];
-  k.add(new THREE.BoxGeometry(1.4, 0.25, 24), beltMat, cx, y + 8, z + 2, -tilt);
-  for (const s of [-1, 1]) {
-    k.tube(P(-12, 0.5, s * 0.9), P(12, 0.5, s * 0.9), 0.06, steel);
-    k.tube(P(-12, -0.5, s * 0.9), P(12, -0.5, s * 0.9), 0.06, steel);
-    for (let i = 0; i <= 12; i++) {
-      const u = -12 + i * 2;
-      k.tube(P(u, -0.5, s * 0.9), P(u, 0.5, s * 0.9), 0.035, steel);
-      if (i < 12) k.tube(P(u, -0.5, s * 0.9), P(u + 2, 0.5, s * 0.9), 0.03, steel);
-    }
-  }
-  k.add(new THREE.BoxGeometry(0.8, 0.06, 24), steel, cx + 1.4, y + 8 - 0.35, z + 2, -tilt);
-  k.rail([P(-12, 0.7, 1.8), P(12, 0.7, 1.8)], null, safety, 0.035);
-  for (let i = 0; i < 12; i++) {
-    const u = -11 + i * 2;
-    const g = new THREE.CylinderGeometry(0.85, 0.85, 1.7, k.seg(16), 1, true, -Math.PI / 2, Math.PI);
-    g.rotateX(Math.PI / 2);
-    const [px, py, pz] = P(u, 0.25);
-    k.add(g, roofMat, px, py, pz, -tilt);
-  }
-  for (const u of [-7, 0, 7]) {
-    const top = P(u, -0.6);
-    const gy = t.heightAt(top[0], top[2]);
-    for (const s of [-1, 1]) k.tube([top[0] + s * 1.0, gy, top[2]], [top[0] + s * 0.85, top[1], top[2]], 0.12, steel);
-    k.tube([top[0] - 1.0, gy + 0.3, top[2]], [top[0] + 0.85, top[1] - 0.2, top[2]], 0.06, steel);
-    k.box(2.6, 0.4, 0.8, concrete, top[0], gy + 0.1, top[2]);
-  }
-  return finish(k.into(new THREE.Group()));
-}
 
 /** Maintenance shop: clad shed with roller doors and gable roof, fuel tank in a bund. */
 export function buildShop(t: Terrain, hi: boolean): THREE.Group {
@@ -178,27 +90,6 @@ export function buildShop(t: Terrain, hi: boolean): THREE.Group {
   k.box(0.6, 0.2, 0.4, roofMat, x + 6, y + 8.9, z + 6.5);
   k.box(0.5, 0.05, 0.3, M.lens, x + 6, y + 8.78, z + 6.5);
   return finish(k.into(new THREE.Group()));
-}
-
-/** Coal stockpile: an irregular cone. */
-export function stockpileGeometry(hi: boolean): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(7, 4, hi ? 56 : 14, hi ? 10 : 1);
-  if (hi) {
-    const p = g.getAttribute("position");
-    for (let i = 0; i < p.count; i++) {
-      const px = p.getX(i);
-      const pz = p.getZ(i);
-      const py = p.getY(i);
-      const r = Math.hypot(px, pz);
-      if (r < 1e-3) continue;
-      const a = Math.atan2(pz, px);
-      const n = valueNoise(Math.cos(a) * 3 + 10, Math.sin(a) * 3 + py * 0.8, 31) - 0.5;
-      const f = 1 + n * 0.22 * (r / 7);
-      p.setXYZ(i, px * f, py + n * 0.15, pz * f);
-    }
-    g.computeVertexNormals();
-  }
-  return g;
 }
 
 /** Tree geometries with the base at y=0: [trunk, crown]. */

@@ -4,6 +4,7 @@ import { daylight } from "../sim/solar";
 import { WEATHER_LABEL, type WeatherKind } from "../sim/weather";
 import { World } from "../sim/world";
 import { totalVolume } from "../sim/materials";
+import { PLANT, beltTonnes } from "../sim/plant";
 import type { Vehicle } from "../sim/vehicles";
 import { GameView } from "../render/view";
 import { InputManager } from "../input/input";
@@ -27,6 +28,17 @@ export interface VehicleInfo {
   speedKmh: number;
 }
 
+export interface PlantInfo {
+  hopperT: number;
+  hopperCapT: number;
+  feedTph: number;
+  beltT: number;
+  productT: number;
+  rejectT: number;
+  producedT: number;
+  feederOn: boolean;
+}
+
 export interface Snapshot {
   clock: string;
   date: string;
@@ -39,6 +51,7 @@ export interface Snapshot {
   snow: number;
   timeScale: number;
   stats: World["stats"];
+  plant: PlantInfo;
   inVehicle: VehicleInfo | null;
   prompt: string | null;
   vehicles: VehicleInfo[];
@@ -171,6 +184,12 @@ export class GameController {
     } catch {
       /* ignore */
     }
+  }
+
+  /** Start or stop the underground feeder under the dump pocket. */
+  toggleFeeder(): void {
+    this.world.plant.feederOn = !this.world.plant.feederOn;
+    this.say(this.world.plant.feederOn ? "Feeder started" : "Feeder stopped");
   }
 
   setWeather(k: WeatherKind): void {
@@ -311,6 +330,16 @@ export class GameController {
       snow: w.weather.snowCover,
       timeScale: w.timeScale,
       stats: { ...w.stats },
+      plant: {
+        hopperT: w.plant.hopperT,
+        hopperCapT: PLANT.hopperCapT,
+        feedTph: w.plant.feedRate * 3600,
+        beltT: beltTonnes(w.plant),
+        productT: w.plant.productT,
+        rejectT: w.plant.rejectT,
+        producedT: w.plant.producedT,
+        feederOn: w.plant.feederOn,
+      },
       inVehicle: veh ? this.info(veh) : null,
       prompt: near ? `Enter ${near.spec.name}` : null,
       vehicles: w.vehicles.map((x) => this.info(x)),

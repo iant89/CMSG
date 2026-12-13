@@ -7,9 +7,10 @@ import type { World } from "../sim/world";
 import type { Vehicle } from "../sim/vehicles";
 import { M, buildPlayerFigure, buildVehicleView, type VehicleView } from "./models";
 import { ParticleSystem } from "./particles";
-import { buildPlant, buildShop, stockpileGeometry, treeGeometries } from "./props";
+import { buildShop, treeGeometries } from "./props";
 import { triangleCount } from "./kit";
 import { TerrainView } from "./terrainView";
+import { PlantView } from "./plantView";
 
 export interface Quality {
   name: "low" | "medium" | "high";
@@ -66,8 +67,7 @@ export class GameView {
   private rain: THREE.LineSegments;
   private rainPos: Float32Array;
   private snowPts: ParticleSystem;
-  private plant: THREE.Group;
-  private stockpile: THREE.Mesh;
+  private plant: PlantView;
   private quality: Quality = QUALITY.medium;
   private lastSnow = 0;
   private lastWetRefresh = 0;
@@ -123,12 +123,11 @@ export class GameView {
     this.scene.add(this.rain);
     for (let i = 0; i < 2200; i++) this.seedRain(i, 0, 0, 0);
 
-    this.plant = this.buildPropLod(buildPlant(world.terrain, true), buildPlant(world.terrain, false), LAYOUT.stockNode.x, LAYOUT.stockNode.z);
-    this.stockpile = new THREE.Mesh(stockpileGeometry(true), new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.9 }));
-    this.stockpile.position.set(LAYOUT.stockNode.x + 4, world.terrain.heightAt(LAYOUT.stockNode.x + 4, LAYOUT.stockNode.z + 6) + 1.5, LAYOUT.stockNode.z + 6);
-    this.stockpile.castShadow = true;
+    // Prep plant: static steel and concrete swap hi/lo with distance; moving parts always update.
+    this.plant = new PlantView(world);
+    const plantStatic = this.buildPropLod(this.plant.hi, this.plant.lo, LAYOUT.plant.building.x, LAYOUT.plant.building.z - 25);
     const shop = this.buildPropLod(buildShop(world.terrain, true), buildShop(world.terrain, false), LAYOUT.shopNode.x, LAYOUT.shopNode.z);
-    this.scene.add(this.plant, this.stockpile, shop, this.player);
+    this.scene.add(plantStatic, this.plant.group, shop, this.player);
     this.buildTrees();
     for (const v of world.vehicles) this.addVehicleView(v);
     world.fx = (k, x, y, z, n, mat) => this.emit(k, x, y, z, n, mat);
@@ -375,11 +374,7 @@ export class GameView {
     this.dust.update(dt, wx, wz);
     this.debris.update(dt, wx, wz);
     this.smoke.update(dt, wx, wz);
-    // stockpile grows with delivered coal
-    const size = 0.2 + Math.min(1.6, w.stats.coalDeliveredT / 600);
-    this.stockpile.scale.set(size, size, size);
-    const sy = t.heightAt(this.stockpile.position.x, this.stockpile.position.z);
-    this.stockpile.position.y = sy + 2 * size;
+    this.plant.update(dt, 1 - daylight(w.sun.elevation));
   }
 
   private updateSky(dt: number): void {
