@@ -443,127 +443,270 @@ const buildExcavator: Builder = (hi) => {
   };
 };
 
-function buildHauler(code: "HT-60" | "DT-20", hi: boolean): PartView {
-  const big = code === "HT-60";
-  const W = big ? 3.7 : 2.7;
-  const L = big ? 7.8 : 6.8;
+/** Shared dump-bed load heap and update logic for both hauler styles. */
+function haulerUpdate(root: THREE.Group, wheels: THREE.Group[], wr: number, bed: THREE.Group, bedFill: THREE.Mesh, fillMat: THREE.MeshStandardMaterial, bedH: number, rams: Ram[], steerWheels: boolean, front: THREE.Group | null) {
+  return (v: Vehicle, dt: number) => {
+    rig(root, v);
+    spinWheels(wheels, v, wr, dt, steerWheels ? v.steer : 0);
+    if (front) front.rotation.y = v.steer * 0.8;
+    bed.rotation.x = -v.j[0] * 0.95;
+    const cap = v.spec.capacity;
+    const vol = v.load.reduce((a, b) => a + b, 0);
+    bedFill.visible = vol > 0.3;
+    bedFill.scale.y = Math.max(0.1, Math.min(1.1, vol / cap)) * (bedH / 0.9);
+    // Tint load by dominant material coal vs spoil.
+    const coal = v.load[6]!;
+    fillMat.color.setHex(coal > vol * 0.5 ? 0x1b1b1f : 0x7a6a50);
+    updateRams(root, rams);
+  };
+}
+
+/**
+ * HT-60: rigid-frame mine haul truck. Upper deck over the front tyres with the cab on the left,
+ * a big black radiator grille, a diagonal stairway across the front, deck rails, rear duals and
+ * a ribbed body with a full canopy over the cab.
+ */
+function buildRigidHauler(hi: boolean): PartView {
+  const W = 3.7;
+  const L = 7.8;
+  const wr = 1.2;
+  const ww = 0.9;
+  const body = M.yellow;
   const root = new THREE.Group();
-  const body = big ? M.yellow : M.orange;
-  const wr = big ? 1.2 : 0.62;
-  const ww = big ? 0.9 : 0.5;
   const k = new Kit(hi);
   const wheels: THREE.Group[] = [];
-  const axles: [boolean, number][] = big ? [[true, L * 0.34], [false, -L * 0.3]] : [[true, L * 0.34], [false, -L * 0.17], [false, -L * 0.41]];
-  for (const [front, z] of axles) {
-    for (const s of [-1, 1]) {
-      const xs = [s * (W / 2 - 0.15)];
-      if (hi && !front) xs.push(s * (W / 2 - 0.15 - ww - 0.05));
-      for (const x of xs) {
-        const w = makeWheel(wr, ww, hi, x, wr, z, front);
-        wheels.push(w);
-        root.add(w);
-      }
+  const fz = L * 0.34;
+  const rz = -L * 0.3;
+  for (const sd of [-1, 1]) {
+    const f = makeWheel(wr, ww, hi, sd * (W / 2 - 0.15), wr, fz, true);
+    wheels.push(f);
+    root.add(f);
+    for (const x of [sd * (W / 2 - 0.15), sd * (W / 2 - 0.15 - ww - 0.05)]) {
+      const w = makeWheel(wr, ww, hi, x, wr, rz, false);
+      wheels.push(w);
+      root.add(w);
     }
-    if (hi) k.cyl(0.16, 0.16, W - 0.6, M.dark, 0, wr, z, "x", 10);
-    if (hi && !front) k.rbox(0.7, 0.5, 0.5, M.dark, 0, wr, z, 0.12);
   }
-  const bedLen = big ? L * 0.68 : L * 0.62;
-  const bedH = big ? 1.8 : 1.2;
-  const bedZ0 = -L * 0.45;
-  let cabX = 0;
-  let cabZ = L * 0.36;
+  const deckY = wr * 2 + 0.1;
+  const deckZ = L * 0.36;
+  const front = L / 2;
+  // Frame and axles.
+  for (const s of [-1, 1]) k.box(0.3, 0.55, L * 0.9, M.dark, s * 0.3, wr + 0.1, -0.1);
+  k.rbox(1.0, 0.7, 0.8, M.dark, 0, wr, rz, 0.15);
+  k.cyl(0.22, 0.22, W - 0.8, M.dark, 0, wr, rz, "x", 12);
+  // Deck over the front tyres.
+  k.rbox(W, 0.16, 2.4, body, 0, deckY, deckZ, 0.04);
+  for (const s of [-1, 1]) {
+    k.beam([s * 0.55, wr + 0.3, front - 0.3], [s * (W / 2 - 0.2), deckY - 0.1, front - 0.2], 0.25, 0.3, body);
+    k.beam([s * 0.55, wr + 0.3, deckZ - 1.0], [s * (W / 2 - 0.2), deckY - 0.1, deckZ - 1.1], 0.25, 0.3, body);
+  }
+  // Radiator housing with the big black grille, under the deck.
+  k.rbox(1.9, deckY - 0.5, 1.6, body, 0, (deckY + 0.5) / 2, deckZ + 0.3, 0.08);
+  k.box(1.8, deckY - 0.7, 0.08, M.dark, 0, (deckY + 0.6) / 2, front + 0.02);
+  k.rbox(W * 0.8, 0.45, 0.45, body, 0, wr * 0.55, front, 0.06);
+  for (const s of [-1, 1]) k.rbox(0.45, 0.45, 0.25, M.yellowDark, s * 0.55, wr * 0.55, front + 0.32, 0.05);
+  lampPair(k, W * 0.4, deckY - 0.12, front + 0.02, 0.2);
+  // Cab on the left (+x), air cleaners and muffler on the right.
+  cabin(k, 1.75, 1.55, 1.9, M.dark, 0.9, deckY + 0.08, deckZ - 0.1);
   if (hi) {
-    for (const s of [-1, 1]) k.box(0.3, 0.45, L * 0.92, M.dark, s * (big ? 0.3 : 0.45), wr + 0.2, 0);
-    k.slats(4, [0, wr + 0.2, -L * 0.35], [0, wr + 0.2, L * 0.3], [big ? 0.9 : 1.2, 0.2, 0.2], M.dark);
-  } else k.box(W * 0.8, 0.5, L * 0.95, M.dark, 0, wr + 0.2, 0);
-  if (big) {
-    cabX = -0.9;
-    const deckY = wr + 0.5;
-    k.rbox(W, 0.15, 2.3, M.yellowDark, 0, deckY - 0.08, L * 0.36, 0.04);
-    k.rbox(1.5, 1.35, 1.9, M.yellow, 0.95, deckY + 0.68, L * 0.37, 0.15);
-    if (hi) {
-      k.slats(8, [0.95, deckY + 0.3, L / 2 + 0.02], [0.95, deckY + 1.1, L / 2 + 0.02], [1.2, 0.05, 0.05], M.dark);
-      k.box(1.3, 0.95, 0.04, M.dark, 0.95, deckY + 0.7, L / 2 - 0.02);
-      k.rail([[-W / 2 + 0.05, deckY + 1.0, L * 0.36 + 1.1], [W / 2 - 0.05, deckY + 1.0, L * 0.36 + 1.1]], deckY, M.yellow);
-      k.rail([[W / 2 - 0.05, deckY + 1.0, L * 0.36 + 1.1], [W / 2 - 0.05, deckY + 1.0, L * 0.36 - 1.1]], deckY, M.yellow);
-      ladder(k, -W / 2 + 0.35, 0.3, deckY, L / 2 + 0.6, L / 2 - 0.05, 0.5);
-      exhaust(k, 1.55, deckY + 1.3, L * 0.3, 0.7, 0.1);
-      for (const s of [-1, 1]) k.rbox(1.0, 0.1, 2.7, M.yellowDark, s * (W / 2 - 0.15), wr * 2 + 0.12, L * 0.34, 0.04);
-      k.rbox(0.9, 0.8, 1.5, M.yellow, -1.2, wr + 0.1, -0.2, 0.1);
-      k.rbox(0.8, 0.6, 1.2, M.dark, 1.2, wr + 0.1, -0.2, 0.1);
+    k.slats(11, [0, 0.75, front + 0.07], [0, deckY - 0.25, front + 0.07], [1.7, 0.05, 0.05], M.dark);
+    k.slats(4, [-0.6, (deckY + 0.6) / 2, front + 0.08], [0.6, (deckY + 0.6) / 2, front + 0.08], [0.05, deckY - 0.8, 0.06], M.steel);
+    for (const s of [0.35, 0.95]) k.cyl(0.28, 0.28, 1.4, M.yellowDark, -s - 0.3, deckY + 0.36, deckZ - 0.2, "z", 14);
+    k.cyl(0.25, 0.25, 0.8, M.steel, -1.4, deckY + 0.5, deckZ - 1.0, "x", 12);
+    // Rails around the deck.
+    const ry = deckY + 1.0;
+    k.rail([[-W / 2 + 0.05, ry, front - 0.05], [-0.05, ry, front - 0.05]], deckY, M.dark);
+    k.rail([[0.3, ry, front - 0.05], [W / 2 - 0.05, ry, front - 0.05], [W / 2 - 0.05, ry, deckZ - 1.15]], deckY, M.dark);
+    k.rail([[-W / 2 + 0.05, ry, front - 0.05], [-W / 2 + 0.05, ry, deckZ - 1.15]], deckY, M.dark);
+    // Diagonal stairway across the front: ground on the right (-x) up to the deck centre.
+    const a: [number, number, number] = [-W / 2 + 0.2, 0.5, front + 0.45];
+    const b: [number, number, number] = [0.15, deckY, front + 0.45];
+    for (const dz of [-0.28, 0.28]) k.tube([a[0], a[1], a[2] + dz], [b[0], b[1], b[2] + dz], 0.04, M.dark);
+    const n = 8;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      k.box(0.24, 0.04, 0.56, M.dark, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2]);
     }
-    k.rbox(W * 0.92, 0.5, 0.45, M.dark, 0, wr - 0.05, L / 2 - 0.05, 0.08);
-    lampPair(k, W * 0.3, wr + 0.08, L / 2 + 0.2, 0.22);
-  } else {
-    // Conventional tri-axle dump truck: hood in front of the cab.
-    cabZ = L * 0.22;
-    k.rbox(1.5, 0.95, 1.35, body, 0, wr + 0.85, L * 0.42, 0.18);
-    k.rbox(W * 0.85, 0.35, 0.3, M.steel, 0, wr + 0.1, L / 2 + 0.05, 0.08);
-    if (hi) {
-      k.slats(7, [0, wr + 0.55, L * 0.42 + 0.68], [0, wr + 1.15, L * 0.42 + 0.68], [1.1, 0.05, 0.04], M.steel);
-      for (const s of [-1, 1]) {
-        k.rbox(0.55, 0.08, 1.3, body, s * (W / 2 - 0.25), wr * 2 + 0.05, L * 0.34, 0.03);
-        k.cyl(0.28, 0.28, 0.9, M.steel, s * 1.05, wr + 0.35, L * 0.05, "z", 16);
-        k.rbox(0.5, 0.25, 3.1, M.dark, s * (W / 2 - 0.25), wr * 2 + 0.1, -L * 0.29, 0.05);
-      }
-      exhaust(k, 0.95, wr + 1.3, L * 0.13, 1.3, 0.07);
+    k.tube([a[0], a[1] + 0.95, a[2] + 0.3], [b[0], b[1] + 0.95, b[2] + 0.3], 0.03, M.dark);
+    for (let i = 0; i <= 2; i++) {
+      const t = i / 2;
+      const p: [number, number, number] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + 0.3];
+      k.tube(p, [p[0], p[1] + 0.95, p[2]], 0.025, M.dark);
     }
-    lampPair(k, 0.6, wr + 0.65, L * 0.42 + 0.66, 0.14);
+    // Bumper ladders and front mirror arm.
+    for (const s of [-1, 1]) ladder(k, s * (W / 2 - 0.45), 0.1, wr * 0.75, front + 0.15, front + 0.15, 0.4);
+    k.tube([-W / 2 + 0.1, deckY, front - 0.1], [-W / 2 - 0.3, deckY + 1.2, front + 0.3], 0.03, M.dark);
+    k.rbox(0.1, 0.35, 0.25, M.dark, -W / 2 - 0.32, deckY + 1.35, front + 0.3, 0.03);
+    // Mud guards behind the front tyres, fuel and hydraulic tanks between the axles.
+    for (const s of [-1, 1]) k.box(0.9, 1.2, 0.08, M.dark, s * (W / 2 - 0.15), wr + 0.3, fz - wr - 0.15);
+    k.rbox(0.9, 0.9, 1.6, body, 1.25, wr + 0.2, 0.0, 0.12);
+    k.rbox(0.8, 0.8, 1.4, M.dark, -1.25, wr + 0.2, 0.0, 0.1);
+    lampPair(k, W * 0.3, wr + 0.3, -L / 2 - 0.05, 0.16, true);
   }
-  cabin(k, big ? 1.8 : 1.9, big ? 1.5 : 1.6, big ? 2.0 : 1.9, body, cabX, wr + 0.5, cabZ);
-  if (hi) lampPair(k, W * 0.35, wr + 0.5, -L / 2 - 0.05, 0.16, true);
   k.into(root);
 
+  const bedLen = L * 0.7;
+  const bedH = 1.7;
+  const bw = W * 1.0;
   const bed = new THREE.Group();
-  bed.position.set(0, wr + 0.75, bedZ0);
+  bed.position.set(0, wr + 1.1, -L * 0.48);
   const bk = new Kit(hi);
-  const bw = W * 0.95;
+  const canopyLen = front - (bed.position.z + bedLen) + 0.15;
+  const cy = bedH + 0.75;
   if (hi) {
-    bk.rbox(bw, 0.18, bedLen, body, 0, 0.09, bedLen / 2, 0.05);
+    // Floor with a raised tail, sides that slope down to the rear, ribs, front wall and canopy.
+    bk.beam([0, 0.1, bedLen], [0, 0.1, 1.5], bw - 0.1, 0.12, body);
+    bk.beam([0, 0.1, 1.5], [0, 0.55, 0], bw - 0.1, 0.12, body);
+    const side: [number, number][] = [[0, 0.5], [1.5, 0.05], [bedLen, 0.05], [bedLen, bedH + 0.35], [0, bedH - 0.3]];
     for (const s of [-1, 1]) {
-      bk.box(0.1, bedH, bedLen, body, s * (bw / 2 - 0.05), bedH / 2 + 0.1, bedLen / 2);
-      bk.tube([s * (bw / 2), bedH + 0.12, 0.1], [s * (bw / 2), bedH + 0.12, bedLen], 0.09, body);
-      bk.slats(big ? 7 : 6, [s * (bw / 2 + 0.06), bedH / 2 + 0.1, 0.4], [s * (bw / 2 + 0.06), bedH / 2 + 0.1, bedLen - 0.3], [0.12, bedH * 0.95, 0.14], body);
+      bk.profile(side, 0.1, body, s * (bw / 2 - 0.05));
+      bk.tube([s * (bw / 2), bedH - 0.3, 0.05], [s * (bw / 2), bedH + 0.35, bedLen], 0.1, body);
+      for (let i = 0; i < 6; i++) {
+        const z = 0.5 + (i / 5) * (bedLen - 0.9);
+        const top = bedH - 0.3 + (0.65 * z) / bedLen;
+        bk.box(0.14, top - 0.15, 0.14, body, s * (bw / 2 + 0.06), (top + 0.15) / 2, z);
+      }
+      bk.beam([s * (bw / 2 + 0.05), 0.4, 0.4], [s * (bw / 2 + 0.05), 0.15, bedLen - 0.3], 0.14, 0.18, M.yellowDark);
     }
-    bk.box(bw, bedH + (big ? 0.35 : 0.3), 0.12, body, 0, (bedH + 0.3) / 2 + 0.1, bedLen);
-    bk.slats(4, [0, 0.25, bedLen + 0.08], [0, bedH, bedLen + 0.08], [bw, 0.1, 0.1], body);
-    bk.slats(5, [0, -0.1, 0.6], [0, -0.1, bedLen - 0.4], [bw * 0.85, 0.18, 0.14], M.yellowDark);
-    for (const s of [-1, 1]) bk.cyl(0.14, 0.14, 0.35, M.steel, s * 0.6, -0.08, 0.05, "x", 12);
-    if (big) {
-      const cl = 2.1;
-      bk.rbox(bw, 0.14, cl, body, 0, bedH + 0.3, bedLen + cl / 2, 0.04);
-      bk.slats(4, [0, bedH + 0.18, bedLen + 0.3], [0, bedH + 0.18, bedLen + cl - 0.2], [bw * 0.9, 0.12, 0.1], M.yellowDark);
-    } else {
-      bk.box(bw, bedH * 0.9, 0.1, M.dark, 0, bedH * 0.5 + 0.1, 0.02);
-    }
+    bk.box(bw, cy, 0.12, body, 0, cy / 2, bedLen);
+    bk.slats(4, [0, 0.4, bedLen + 0.08], [0, cy - 0.2, bedLen + 0.08], [bw, 0.1, 0.1], body);
+    bk.rbox(bw + 0.25, 0.14, canopyLen, body, 0, cy, bedLen + canopyLen / 2, 0.04);
+    bk.slats(5, [0, cy - 0.12, bedLen + 0.3], [0, cy - 0.12, bedLen + canopyLen - 0.2], [bw * 0.95, 0.12, 0.1], M.yellowDark);
+    for (const s of [-1, 1]) bk.beam([s * (bw / 2 + 0.05), cy - 0.1, bedLen + canopyLen - 0.1], [s * (bw / 2 + 0.05), cy - 0.6, bedLen], 0.1, 0.14, body);
+    bk.slats(5, [0, -0.08, 0.6], [0, -0.08, bedLen - 0.4], [1.6, 0.16, 0.14], M.yellowDark);
+    for (const s of [-1, 1]) bk.cyl(0.16, 0.16, 0.4, M.steel, s * 0.6, -0.05, 0.1, "x", 12);
   } else {
     bk.box(bw, bedH, bedLen, body, 0, bedH / 2, bedLen / 2);
-    if (big) bk.box(bw, 0.14, 2.1, body, 0, bedH + 0.3, bedLen + 1.05);
+    bk.box(bw, 0.14, canopyLen, body, 0, cy, bedLen + canopyLen / 2);
   }
   bk.into(bed);
   const fillMat = M.load.clone();
-  const bedFill = new THREE.Mesh(heap(bw * 0.88, 0.5, bedLen * 0.9, hi), fillMat);
-  bedFill.position.set(0, bedH * 0.75, bedLen / 2);
+  const bedFill = new THREE.Mesh(heap(bw * 0.86, 0.5, bedLen * 0.85, hi), fillMat);
+  bedFill.position.set(0, bedH * 0.7, bedLen * 0.55);
   bed.add(bedFill);
   root.add(bed);
   const rams: Ram[] = [];
-  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * (big ? 0.6 : 0.7), wr - (big ? 0.2 : 0), big ? 0.3 : -0.2), anchor(bed, s * (big ? 0.6 : 0.7), -0.05, bedLen * 0.5), big ? 0.17 : 0.11, big ? 1.4 : 1.0, M.dark, M.chrome, true));
-  return {
-    root,
-    update(v, dt) {
-      rig(root, v);
-      spinWheels(wheels, v, wr, dt, v.steer);
-      bed.rotation.x = -v.j[0] * 0.95;
-      const cap = v.spec.capacity;
-      const vol = v.load.reduce((a, b) => a + b, 0);
-      bedFill.visible = vol > 0.3;
-      bedFill.scale.y = Math.max(0.1, Math.min(1.1, vol / cap)) * (bedH / 0.9);
-      // Tint load by dominant material coal vs spoil.
-      const coal = v.load[6]!;
-      fillMat.color.setHex(coal > vol * 0.5 ? 0x1b1b1f : 0x7a6a50);
-      updateRams(root, rams);
-    },
-  };
+  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.75, wr - 0.25, 0.4), anchor(bed, s * 0.75, -0.05, bedLen * 0.5), 0.17, 1.3, M.dark, M.chrome, true));
+  return { root, update: haulerUpdate(root, wheels, wr, bed, bedFill, fillMat, bedH, rams, true, null) };
+}
+
+/**
+ * DT-20: articulated dump truck. Tractor with a sloping hood and centred cab that steers about a
+ * hitch, a rear frame on a tandem bogie, and a high-sided body with side hoist rams.
+ */
+function buildArticulatedHauler(hi: boolean): PartView {
+  const W = 2.7;
+  const wr = 0.78;
+  const ww = 0.62;
+  const body = M.yellow;
+  const root = new THREE.Group();
+  const wheels: THREE.Group[] = [];
+  const hitchZ = 0.62;
+  const frontAxle = 2.45;
+  const wx = W / 2 - 0.12;
+  // Front unit: everything inside `front` yaws about the hitch.
+  const front = new THREE.Group();
+  front.position.z = hitchZ;
+  root.add(front);
+  const fInner = new THREE.Group();
+  fInner.position.z = -hitchZ;
+  front.add(fInner);
+  const k = new Kit(hi);
+  for (const sd of [-1, 1]) {
+    const w = makeWheel(wr, ww, hi, sd * wx, wr, frontAxle, false);
+    wheels.push(w);
+    fInner.add(w);
+  }
+  k.box(0.9, 0.45, 2.9, M.dark, 0, wr + 0.05, 2.05);
+  const hoodTop = wr + 1.35;
+  const nose = 3.6;
+  const hood: [number, number][] = [[2.05, wr + 0.25], [nose, wr + 0.25], [nose, wr + 0.85], [nose - 0.2, wr + 1.12], [2.05, hoodTop]];
+  if (hi) k.profile(hood, 1.8, body, 0);
+  else k.box(1.8, 1.05, 1.55, body, 0, wr + 0.78, 2.8);
+  k.rbox(2.3, 0.75, 1.6, body, 0, wr + 0.6, 1.35, 0.1);
+  cabin(k, 1.8, 1.5, 1.45, M.dark, 0, wr + 0.97, 1.42);
+  k.rbox(2.3, 0.28, 0.3, M.dark, 0, wr + 0.05, nose + 0.08, 0.05);
+  lampPair(k, 0.62, wr + 0.6, nose + 0.03, 0.14);
+  if (hi) {
+    k.box(1.0, 0.5, 0.05, M.dark, 0, wr + 0.6, nose + 0.01);
+    k.slats(5, [0, wr + 0.42, nose + 0.04], [0, wr + 0.78, nose + 0.04], [0.9, 0.04, 0.03], M.steel);
+    for (const s of [-1, 1]) k.box(0.05, 0.6, 0.9, M.dark, s * 0.91, wr + 0.9, 2.6);
+    k.box(0.2, 0.12, 0.25, M.red, 0, wr - 0.12, nose + 0.2);
+    // Arched front fenders.
+    for (const sd of [-1, 1]) {
+      const R = wr + 0.12;
+      const seg = 6;
+      for (let i = 0; i < seg; i++) {
+        const a0 = 0.15 * Math.PI + (i / seg) * 0.7 * Math.PI;
+        const a1 = 0.15 * Math.PI + ((i + 1) / seg) * 0.7 * Math.PI;
+        k.beam([sd * wx, wr + Math.sin(a0) * R, frontAxle + Math.cos(a0) * R], [sd * wx, wr + Math.sin(a1) * R, frontAxle + Math.cos(a1) * R], ww + 0.18, 0.06, body);
+      }
+    }
+    exhaust(k, 0.75, wr + 0.95, 0.85, 1.1, 0.06);
+    ladder(k, 1.25, 0.25, wr + 0.95, 1.75, 1.6, 0.35);
+    k.rail([[1.2, wr + 1.95, 1.0], [1.2, wr + 1.95, 2.1]], wr + 0.97, M.dark);
+    k.rail([[-1.2, wr + 1.95, 1.0], [-1.2, wr + 1.95, 2.1]], wr + 0.97, M.dark);
+    k.cyl(0.18, 0.18, 0.5, M.dark, 0, wr + 0.1, hitchZ, "y", 14);
+  }
+  k.into(fInner);
+
+  // Rear unit on a tandem bogie.
+  const rk = new Kit(hi);
+  const ax: number[] = [-1.05, -2.75];
+  for (const z of ax) for (const sd of [-1, 1]) {
+    const w = makeWheel(wr, ww, hi, sd * wx, wr, z, false);
+    wheels.push(w);
+    root.add(w);
+  }
+  rk.box(0.9, 0.45, 3.9, M.dark, 0, wr + 0.15, -1.35);
+  rk.beam([0, wr + 0.15, 0.6], [0, wr + 0.15, hitchZ - 0.05], 0.6, 0.4, M.dark);
+  if (hi) {
+    for (const sd of [-1, 1]) {
+      rk.rbox(0.25, 0.4, 2.2, body, sd * 0.62, wr, -1.9, 0.06);
+      rk.cyl(0.2, 0.2, 0.3, M.steel, sd * 0.62, wr, -1.9, "x", 12);
+      rk.box(0.06, 0.7, 0.5, M.dark, sd * wx, wr + 0.15, -3.75);
+    }
+    for (const z of ax) rk.cyl(0.12, 0.12, W - 0.5, M.dark, 0, wr, z, "x", 10);
+    lampPair(rk, 0.9, wr + 0.4, -3.75, 0.12, true);
+  }
+  rk.into(root);
+
+  const bedLen = 4.05;
+  const bedH = 1.3;
+  const bw = W + 0.1;
+  const bed = new THREE.Group();
+  bed.position.set(0, wr + 0.72, -3.45);
+  const bk = new Kit(hi);
+  if (hi) {
+    bk.beam([0, 0.1, bedLen], [0, 0.1, 1.1], bw - 0.4, 0.12, body);
+    bk.beam([0, 0.1, 1.1], [0, 0.45, 0], bw - 0.4, 0.12, body);
+    const side: [number, number][] = [[0, 0.45], [1.1, 0.05], [bedLen, 0.05], [bedLen, bedH + 0.25], [0.2, bedH]];
+    for (const s of [-1, 1]) {
+      bk.profile(side, 0.08, body, s * (bw / 2 - 0.04));
+      // Lower chamfer panel, top rail and ribs.
+      bk.box(0.08, 0.5, bedLen - 1.0, body, s * (bw / 2 - 0.25), 0.2, bedLen / 2 + 0.5, 0, 0, s * 0.7);
+      bk.tube([s * (bw / 2 + 0.02), bedH, 0.2], [s * (bw / 2 + 0.02), bedH + 0.25, bedLen], 0.07, body);
+      for (let i = 0; i < 4; i++) {
+        const z = 0.9 + i * ((bedLen - 1.3) / 3);
+        const top = bedH + (0.25 * z) / bedLen;
+        bk.box(0.1, top - 0.35, 0.12, body, s * (bw / 2 + 0.04), (top + 0.35) / 2, z);
+      }
+    }
+    bk.box(bw, bedH + 0.45, 0.1, body, 0, (bedH + 0.45) / 2, bedLen);
+    bk.rbox(bw, 0.1, 0.55, body, 0, bedH + 0.45, bedLen + 0.25, 0.03);
+    bk.slats(3, [0, 0.4, bedLen + 0.07], [0, bedH, bedLen + 0.07], [bw - 0.2, 0.08, 0.08], body);
+    bk.slats(4, [0, -0.06, 0.5], [0, -0.06, bedLen - 0.3], [1.1, 0.14, 0.12], M.yellowDark);
+    for (const s of [-1, 1]) bk.cyl(0.12, 0.12, 0.3, M.steel, s * 0.45, -0.05, 0.1, "x", 10);
+  } else bk.box(bw, bedH, bedLen, body, 0, bedH / 2, bedLen / 2);
+  bk.into(bed);
+  const fillMat = M.load.clone();
+  const bedFill = new THREE.Mesh(heap(bw * 0.8, 0.45, bedLen * 0.82, hi), fillMat);
+  bedFill.position.set(0, bedH * 0.7, bedLen * 0.55);
+  bed.add(bedFill);
+  root.add(bed);
+  const rams: Ram[] = [];
+  if (hi) for (const s of [-1, 1]) rams.push(new Ram(root, anchor(root, s * 0.75, wr + 0.2, 0.2), anchor(bed, s * (bw / 2 + 0.1), 0.6, bedLen * 0.5), 0.1, 1.2, M.dark, M.chrome, true));
+  return { root, update: haulerUpdate(root, wheels, wr, bed, bedFill, fillMat, bedH, rams, false, front) };
 }
 
 const buildDozer: Builder = (hi) => {
@@ -1087,8 +1230,8 @@ function buildServiceTruck(kind: "LT" | "MT", hi: boolean): PartView {
 
 const BUILDERS: Record<VehicleCode, Builder> = {
   "EX-350": buildExcavator,
-  "HT-60": (hi) => buildHauler("HT-60", hi),
-  "DT-20": (hi) => buildHauler("DT-20", hi),
+  "HT-60": buildRigidHauler,
+  "DT-20": buildArticulatedHauler,
   "DZ-8": buildDozer,
   "WL-980": (hi) => loaderRig("WL", hi),
   "SS-75": (hi) => loaderRig("SS", hi),
