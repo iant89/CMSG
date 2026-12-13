@@ -180,8 +180,9 @@ export class World {
     const cz = Math.cos(p.yaw);
     const len = Math.hypot(inp.mx, inp.mz);
     const n = len > 1 ? 1 / len : 1;
-    const wx = (sx * inp.mz + cz * inp.mx) * n;
-    const wz = (cz * inp.mz - sx * inp.mx) * n;
+    // Camera forward is (sin yaw, cos yaw); camera right (mx > 0) is (-cos yaw, sin yaw).
+    const wx = (sx * inp.mz - cz * inp.mx) * n;
+    const wz = (cz * inp.mz + sx * inp.mx) * n;
     const wetSlow = 1 - this.terrain.wet[this.terrain.nearestIndex(p.x, p.z)]! * 0.15;
     const nx = p.x + wx * sp * wetSlow * dt;
     const nz = p.z + wz * sp * wetSlow * dt;
@@ -247,6 +248,7 @@ export class World {
       const inp = v.mode === "player" ? controlInput : emptyInput();
       stepVehicle(v, this.env, this.roads, inp, dt);
     }
+    this.terrain.relax(250);
     this.roadTimer += dt;
     if (this.roadTimer > 2) {
       this.roadTimer = 0;

@@ -3,6 +3,7 @@ import {
   LAYER_MATERIAL,
   L_SPOIL,
   MATERIALS,
+  MAT_COUNT,
   Mat,
   newVolumes,
   type Volumes,
@@ -18,6 +19,7 @@ import {
  * `tops[L_SPOIL]`.
  */
 export const TERRAIN_FLOOR = -60;
+const NEIGH: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
 
 export interface TerrainConfig {
   /** Vertices per side. */
@@ -47,6 +49,8 @@ export class Terrain {
   readonly dirty = new Set<number>();
   /** Increments on every geometry change. */
   version = 0;
+  /** Vertices that may violate their angle of repose and need relaxing. */
+  readonly unstable = new Set<number>();
 
   constructor(cfg: TerrainConfig = DEFAULT_TERRAIN) {
     this.N = cfg.size;
@@ -146,6 +150,7 @@ export class Terrain {
     const cz0 = Math.max(0, Math.floor((iz - 1) / cs));
     const cz1 = Math.min(this.chunksPerSide - 1, Math.floor(iz / cs));
     for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) this.dirty.add(cz * this.chunksPerSide + cx);
+    this.unstable.add(iz * this.N + ix);
     this.version++;
   }
 
@@ -251,6 +256,70 @@ export class Terrain {
       this.spoilMat[i] = Mat.Gravel;
       spoil[i] = target;
     }
+  }
+
+  /** Maximum stable slope (rise/run) of the surface material in a column; wet soil is weaker. */
+  reposeSlope(i: number): number {
+    const m = MATERIALS[this.surfaceMaterial(i)]!;
+    const wet = this.wet[i]!;
+    switch (m.cls) {
+      case "rock": return 3.0;
+      case "coal": return 2.0;
+      case "aggregate": return 0.72 * (1 - 0.2 * wet);
+      default: return (m.name === "Mud" ? 0.35 : 0.8) * (1 - 0.35 * wet);
+    }
+  }
+
+  /**
+   * Angle-of-repose relaxation (slope stability). Material slumps from the higher column to the
+   * lower one whenever the slope between neighbours exceeds what the surface material can hold.
+   * Volume is conserved and keeps its geological identity. Processes at most `budget` vertices.
+   * Returns the volume moved (bank m^3).
+   */
+  relax(budget = 400): number {
+    let moved = 0;
+    let n = 0;
+    const tmp = newVolumes();
+    const spoil = this.tops[L_SPOIL]!;
+    const area = this.C * this.C;
+    for (const i of this.unstable) {
+      this.unstable.delete(i);
+      if (++n > budget) break;
+      const ix = i % this.N;
+      const iz = (i - ix) / this.N;
+      for (const [dx, dz] of NEIGH) {
+        const jx = ix + dx;
+        const jz = iz + dz;
+        if (!this.inside(jx, jz)) continue;
+        const j = jz * this.N + jx;
+        const hi = spoil[i]! >= spoil[j]! ? i : j;
+        const lo = hi === i ? j : i;
+        const run = this.C * (dx && dz ? Math.SQRT2 : 1);
+        const diff = spoil[hi]! - spoil[lo]!;
+        const allowed = this.reposeSlope(hi) * run;
+        if (diff <= allowed + 0.02) continue;
+        // Move enough to bring the pair back to its stable slope (shared between the two columns).
+        const amt = Math.min((diff - allowed) * 0.35, 0.6);
+        tmp.fill(0);
+        const got = this.excavateColumn(hi, amt, tmp);
+        if (got <= 0) continue;
+        let best = 0;
+        for (let m = 1; m < MAT_COUNT; m++) if (tmp[m]! > tmp[best]!) best = m;
+        const existing = spoil[lo]! - this.tops[L_SPOIL - 1]![lo]!;
+        if (existing < 0.05 || got >= existing) this.spoilMat[lo] = best;
+        spoil[lo]! += got;
+        if (this.road[lo]) this.road[lo] = got < 0.05 ? 1 : 0;
+        this.road[hi] = 0;
+        moved += got * area;
+        const hx = hi % this.N;
+        const hz = (hi - hx) / this.N;
+        const lx = lo % this.N;
+        const lz = (lo - lx) / this.N;
+        this.markDirty(hx, hz);
+        this.markDirty(lx, lz);
+      }
+    }
+    return moved;
   }
 
   /** Mean wetness in the world (cheap, sampled). */

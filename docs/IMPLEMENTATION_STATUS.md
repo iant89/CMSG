@@ -50,7 +50,7 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | Graphics quality presets, dynamic resolution, particle scaling | ✅ |
 | PBR materials, shadows, fog | 🟡 standard PBR + shadow map + exponential fog; no AO, volumetric fog or water |
 | Terrain LOD, occlusion culling, streaming | ❌ chunking + frustum culling only |
-| Ground deformation, ruts, slope stability, drainage | ❌ |
+| Ground deformation, ruts, drainage | ❌ (slope stability: partial, angle-of-repose slumping) |
 | Heavy-equipment categories: rope shovel, scraper, water truck, drill, compactor, ATD, underground fleet | ❌ |
 | Underground mine, ventilation, gas monitoring | ❌ |
 | Employees, shifts, fatigue | ❌ |

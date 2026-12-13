@@ -191,13 +191,13 @@ export function stepDrive(v: Vehicle, cmd: DriveCmd, env: Env, dt: number): void
     const vmax = th > 0 ? vmaxF : vmaxR;
     const sameDir = Math.sign(v.speed) === Math.sign(th) || Math.abs(v.speed) < 0.1;
     if (!sameDir || Math.abs(v.speed) < vmax) {
-      const Fp = (s.powerKW * 1000 * 0.72) / Math.max(1.8, Math.abs(v.speed));
+      const Fp = (s.powerKW * 1000 * 0.72) / Math.max(s.tracked ? 0.8 : 1.8, Math.abs(v.speed));
       const Ft = mu * m * G * (s.tracked ? 1 : 0.65);
       F = Math.sign(th) * Math.min(Fp * Math.abs(th), Ft);
     }
   }
   const soft = terrain_softness(t, v.x, v.z);
-  const roll = (0.025 + 0.07 * soft) * m * G;
+  const roll = (0.025 + (s.tracked ? 0.03 : 0.07) * soft) * m * G;
   const gravity = grade * m * G; // along +forward; opposes forward travel when positive
   const drag = 0.5 * 1.2 * 6 * v.speed * Math.abs(v.speed);
   let resist = Math.sign(v.speed) * roll + drag + gravity;
@@ -239,7 +239,7 @@ export function stepDrive(v: Vehicle, cmd: DriveCmd, env: Env, dt: number): void
   const nz = v.z + Math.cos(v.yaw) * v.speed * dt;
   const lim = t.half - 4;
   const ahead = t.heightAt(nx + Math.sin(v.yaw) * s.halfL, nz + Math.cos(v.yaw) * s.halfL) - t.heightAt(nx, nz);
-  if (Math.abs(v.speed) > 0.01 && ahead / s.halfL > 1.1 * Math.sign(v.speed) && v.speed > 0) {
+  if (Math.abs(v.speed) > 0.01 && ahead / s.halfL > (s.tracked ? 1.6 : 1.1) && v.speed > 0) {
     v.speed = 0; // too steep a wall to climb
   } else {
     v.x = clamp(nx, -lim, lim);
@@ -381,6 +381,8 @@ export interface BucketCtx {
   open: boolean;
   /** Bucket may dig this step (e.g. not while dumping). */
   canDig: boolean;
+  /** Only release the load into a hauler; never onto the ground (autonomous operator). */
+  requireTarget?: boolean;
 }
 
 export const bucketVolume = (b: { load: Volumes }): number => totalVolume(b.load);
@@ -394,7 +396,7 @@ export function haulerBelow(env: Env, x: number, y: number, z: number, exclude?:
     const dz = z - h.z;
     const lf = dx * fx + dz * fz;
     const right = dx * Math.cos(h.yaw) - dz * Math.sin(h.yaw);
-    if (Math.abs(right) < h.spec.halfW + 0.3 && lf > -h.spec.halfL && lf < h.spec.halfL * 0.4 && y > h.y + 1.2 && y < h.y + 8.5) return h;
+    if (Math.abs(right) < h.spec.halfW + 1.3 && lf > -h.spec.halfL - 0.6 && lf < h.spec.halfL * 0.6 && y > h.y + 1.2 && y < h.y + 8.5) return h;
   }
   return null;
 }
@@ -426,6 +428,7 @@ export function bucketStep(env: Env, owner: Vehicle, b: BucketCtx, dt: number): 
     const rel = Math.min(have, 6 * dt + 0.02);
     const f = rel / have;
     const target = haulerBelow(env, b.tip.x, b.tip.y, b.tip.z, owner);
+    if (!target && b.requireTarget) return removedTotal;
     const mix = newVolumes();
     for (let i = 0; i < MAT_COUNT; i++) {
       mix[i] = b.load[i]! * f;

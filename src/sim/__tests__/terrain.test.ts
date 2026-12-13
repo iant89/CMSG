@@ -67,6 +67,23 @@ describe("layered terrain", () => {
     t.wet.fill(1);
     expect(t.frictionAt(0, 0)).toBeLessThan(dry * 0.7);
   });
+
+  it("slope stability: a deep cut wall slumps, conserving bank volume", () => {
+    const t = small();
+    const vol = () => {
+      let v = 0;
+      for (let i = 0; i < t.N * t.N; i++) v += t.surface(i);
+      return v;
+    };
+    const out = newVolumes();
+    for (let ix = 20; ix < 30; ix++) for (let iz = 20; iz < 45; iz++) { t.excavateColumn(t.idx(ix, iz), 4, out); t.markDirty(ix, iz); }
+    const before = vol();
+    const stepAt = () => Math.abs(t.surface(t.idx(19, 30)) - t.surface(t.idx(20, 30)));
+    const stepBefore = stepAt();
+    for (let k = 0; k < 400; k++) t.relax(400);
+    expect(stepAt()).toBeLessThan(stepBefore);
+    expect(Math.abs(vol() - before)).toBeLessThan(1e-6);
+  });
 });
 
 function sumSurface(t: Terrain): number {
