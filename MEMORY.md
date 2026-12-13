@@ -1,0 +1,39 @@
+# MEMORY.md
+
+Notepad shared between sessions. Referenced from [CLAUDE.md](CLAUDE.md).
+
+**Rule:** anything Ian mentions that is a bug, works incorrectly, needs investigation, or should be enhanced gets an entry here. Update entries as work happens (status, done date, why, PR). Newest entries go at the top of their section. Dates are YYYY-MM-DD.
+
+Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `in-progress`, `done`, `unverified` (fix merged or opened but not checked in a browser).
+
+## Open and in progress
+
+| Type | Item | Status | Opened | Done | Why / notes | PR |
+|---|---|---|---|---|---|---|
+| bug | Auto haul cycle stalls after ~16-20 loads; trucks jam at the loading spot | open (partial fix) | 2026-12-13 | | Row 2 load spot is inside the previous trench; trucks pin each other on the rim. Queueing added, still stalls. | #5 |
+| wrong-behavior | Loading bay: trucks should turn, queue, back in, and exit straight out of the pit | open | 2026-12-13 | | Loaded trucks loop around the excavator end. Needs a return loop or reverse-in stage point. | |
+| bug | Excavator stops with "Face exhausted" at the pit west end | open | 2026-12-13 | | Cause not yet investigated. | |
+| enhancement | Port pallets, crusher and GLB import from the old game | open | 2026-12-13 | | Skid steer forks and telehandler have no cargo until pallets exist. | |
+| investigate | WebGPU never tested on a real device (only the WebGL fallback) | open | 2026-12-13 | | Sandbox software adapter fails. Ian to check on a phone/desktop. | |
+| enhancement | Map: blocky past 4x zoom; double-click resets instead of zooming | open | 2026-12-13 | | Follow-ups to the pannable map. | #7 |
+| unverified | Walk mode moved sideways relative to camera | unverified | 2026-12-13 | | Strafe fix made, not confirmed in a browser. | #4 |
+| enhancement | 3.5x model detail plus LOD | in-progress (other thread) | 2026-12-13 | | | |
+| enhancement | Realistic dozer/bucket digging | in-progress (other thread) | 2026-12-13 | | Dozer currently trenches and leaves pillars. | |
+| enhancement | Coal plant graphics and underground feeder | in-progress (other thread) | 2026-12-13 | | Terrain is a heightfield, so underground needs a separate structure. | |
+| enhancement | Haul truck auto start should check load and position | done, unverified | 2026-12-13 | 2026-12-13 | Auto mode resumes by load and position. | #7 |
+| enhancement | Map not pannable | done | 2026-12-13 | 2026-12-13 | Pannable and zoomable map. | #7 |
+
+## Done
+
+| Type | Item | Opened | Done | Why / notes | PR |
+|---|---|---|---|---|---|
+| wrong-behavior | Excavator should centre bucket over the truck bed before dumping | 2026-12-13 | 2026-12-13 | Dumps were landing off the bed. | #5 |
+| bug | Excavator drove into its own dig hole; dumps must land in the truck | 2026-12-13 | 2026-12-13 | | #4 |
+| bug | Haul truck front wheels wobble | 2026-12-13 | 2026-12-13 | Wheels now spin about the steered axle. | #6 |
+
+## Notes to future sessions
+
+- Ian merges PRs himself; do not merge.
+- Thread/session model preferences and review process are kept in the coordinator's project memory, not in this repo.
+- `docs/KNOWN_ISSUES.md` holds the technical detail behind several entries above; keep the two consistent.
+- Ian's spoken reports are often about how it feels on a phone. Prefer verifying with `?renderer=webgl` screenshots, and say plainly when something is not verified.
