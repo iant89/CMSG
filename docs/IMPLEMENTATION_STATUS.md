@@ -18,7 +18,7 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | 10 | Excavated material loading | ✅ | Bucket → truck bed with capacity and spill (tested). |
 | 11 | Material transportation | ✅ | Typed load carried; coal trucks reverse onto the plant dump pocket and tip through the grizzly, overburden goes to the spoil dump. |
 | 12 | Material dumping | ✅ | Tipped bed builds spoil piles on terrain; coal is delivered and counted. |
-| 13 | Functional road network | ✅ | 7-edge graph, graded road bed, 12% max grade, one-way loading loop. |
+| 13 | Functional road network | ✅ | Road graph with graded road bed and 12% max grade; on the pit floor a loading bay (in-lane, queue point, reverse-in hook, exit lane) moves with the excavator. |
 | 14 | Autonomous road-following navigation | ✅ | A* + pure pursuit, right-hand lanes, traffic stops, stuck/deadlock recovery, re-plan when an edge is blocked (tested). |
 | 15 | Dynamic weather | 🟡 | 8 conditions, blending, wind, temperature, snow cover, lightning; wet ground lowers traction and darkens terrain. Rain does not yet create puddles, erosion or drainage. |
 | 16 | Day/night cycle | ✅ | NOAA astronomical sun (lat/lon/date/tilt), twilight, moon/stars, time speed control. Sky is a colour model, not physical scattering. |
@@ -30,7 +30,7 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | Machine | Drive | Implement |
 |---|---|---|
 | EX-350 excavator | ✅ | ✅ full dig/load (cuts the 1.9 m strip the teeth sweep), autonomous operator |
-| HT-60 haul truck | ✅ | ✅ bed, loading, dumping, autonomous hauling, refuelling at shop |
+| HT-60 haul truck | ✅ | ✅ bed, loading, dumping, autonomous hauling (queues, backs in beside the excavator, exits straight out; backs up to tip beside the spoil dump road), refuelling at shop |
 | DZ-8 bulldozer | ✅ | ✅ 4.2 m blade cuts its real footprint at the set depth (grade hold), tilt cuts a side slope, cut material piles against the blade, spills off the ends as windrows and settles at its angle of repose; load slows/stalls the machine; cannot slice in-situ rock (hardness > 4) |
 | WL-980 wheel loader | ✅ | ✅ bucket-width scoop from piles, loads trucks; a full bucket on the ground pushes like a blade |
 | MG-160 motor grader | ✅ | ✅ angled 3.8 m moldboard between the axles: cuts high spots, fills dips from the roll, leaves a windrow off the trailing end, recompacts the finished strip to road surface (no material created) |

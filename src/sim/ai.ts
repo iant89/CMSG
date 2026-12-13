@@ -8,6 +8,7 @@ import {
 } from "./vehicles";
 import { visibility } from "./weather";
 import { hopperRoom, receiveCoal, receiveReject } from "./plant";
+import { BAY, bayFor, exitPath, inPath, reversePath, type Bay } from "./bay";
 
 /** Autonomous operators: road-following haul trucks and a shovel operator (SRS 12). */
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -17,6 +18,10 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 // ---------------------------------------------------------------------------------------------
 export type TruckState =
   | "park" | "toLoad" | "toSpot" | "loading" | "toDump" | "dumping" | "noRoute" | "refuel"
+  /** Loading bay: running along the in-lane, waiting turned at the queue point, backing in beside the excavator. */
+  | "bayIn" | "bayQueue" | "bayReverse"
+  /** Spoil dump: pulling forward past the road end, then backing round to tip beside the road. */
+  | "tipFwd" | "tipReverse"
   /** Coal plant: waiting at the staging point, reversing onto the dump pocket, pulling out after tipping. */
   | "hopperWait" | "toHopper" | "pullOut";
 
@@ -34,6 +39,8 @@ export interface TruckAI {
   stuck: number;
   reverse: number;
   blockT: number;
+  /** Spoil dump approach: the road heading on arrival and the point the reversing hook starts from. */
+  tip?: { hx: number; hz: number; ax: number; az: number } | null;
 }
 
 export const newTruckAI = (): TruckAI => ({ state: "park", route: null, idx: 0, dest: "LOAD", timer: 0, replanTimer: 0, dumpN: 0, cargoDest: "DUMP", loads: 0, stuck: 0, reverse: 0, blockT: 0 });
@@ -104,7 +111,8 @@ function follow(v: Vehicle, ai: TruckAI, env: Env, cmd: DriveCmd, stopAtEnd: boo
   tgz /= tl;
   let remainToEnd = 0;
   for (let i = ti; i < pts.length - 1; i++) remainToEnd += Math.hypot(pts[i + 1]!.x - pts[i]!.x, pts[i + 1]!.z - pts[i]!.z);
-  const lane = 2.4 * clamp(remainToEnd / 14, 0, 1) * clamp(ai.idx / 6, 0, 1);
+  // Bay paths are laid out as lane centres already; the road part of a route gets the right-hand offset.
+  const lane = ti < (ai.route!.laneFrom ?? 0) ? 0 : 2.4 * clamp(remainToEnd / 14, 0, 1) * clamp(ai.idx / 6, 0, 1);
   const dx = tp.x + tgz * lane - v.x;
   const dz = tp.z - tgx * lane - v.z;
   const alpha = wrapAngle(Math.atan2(dx, dz) - v.yaw);
@@ -181,7 +189,8 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
   ai.replanTimer += dt;
   const bed = v.j[0];
   const [fx, fz] = fwdOf(v.yaw);
-  if (v.fuel < 12 && ai.state !== "refuel" && ai.state !== "park") {
+  // Only break off for fuel while driving on the road network, never in the middle of a bay or plant manoeuvre.
+  if (v.fuel < 12 && (ai.state === "toLoad" || ai.state === "toDump" || ai.state === "noRoute")) {
     // Low fuel: head to the shop to be serviced (fuel truck or shop pump).
     ai.state = "refuel";
     planTo(v, ai, roads, "SHOP");
@@ -199,8 +208,8 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
         v.fuel = Math.min(100, v.fuel + dt * 6);
         if (v.fuel >= 99) {
           env.stats.cash -= 180;
-          ai.state = "toLoad";
-          planTo(v, ai, roads, "LOAD");
+          ai.route = null;
+          ai.state = totalVolume(v.load) > 1 ? "toDump" : "toLoad";
         }
       }
       break;
@@ -222,19 +231,81 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
           }
         }
       }
+      if (ai.state === "toLoad") {
+        // At the ramp foot (or already on the pit floor): leave the road and run the loading bay.
+        const bay = currentBay(env);
+        const end = ai.route!.pts[ai.route!.pts.length - 1]!;
+        // Switch before the road's lane offset fades out at its dead end, so the truck stays in its own lane.
+        if (bay && (Math.hypot(end.x - v.x, end.z - v.z) < 22 || onPitFloor(v))) {
+          enterBay(v, ai, bay);
+          break;
+        }
+        if (follow(v, ai, env, cmd, true)) {
+          v.msg = "Waiting: no excavator working";
+          cmd.brake = 1;
+        }
+        break;
+      }
       const arrived = follow(v, ai, env, cmd, true);
       if (arrived) {
         ai.route = null;
         ai.timer = 0;
-        if (ai.state === "toLoad") {
-          const spot = loadSpot(env);
-          if (spot && Math.hypot(spot.x - v.x, spot.z - v.z) > 5) {
-            ai.route = { nodeIds: [], pts: line(v.x, v.z, spot.x, spot.z), length: 0 };
-            ai.idx = 0;
-            ai.state = "toSpot";
-          } else ai.state = "loading";
-        } else if (ai.cargoDest === "STOCK" && env.plant) ai.state = "hopperWait";
+        if (ai.cargoDest === "STOCK" && env.plant) ai.state = "hopperWait";
+        else if (ai.dest === "DUMP") startTip(v, ai);
         else ai.state = "dumping";
+      }
+      break;
+    }
+    case "bayIn": {
+      v.msg = "Entering loading bay";
+      const bay = currentBay(env);
+      if (!bay || !ai.route) {
+        cmd.brake = 1;
+        break;
+      }
+      // The excavator moved on to a new strip: re-aim at the new queue point.
+      const end = ai.route.pts[ai.route.pts.length - 1]!;
+      if (Math.abs(end.x - bay.qx) > 1) {
+        if (v.x < bay.qx + 2) {
+          ai.route = null;
+          ai.state = "bayQueue";
+          break;
+        }
+        enterBay(v, ai, bay);
+      }
+      // One truck at a time at the queue point: a second one holds back on the in-lane, clear of the hook.
+      if (bayHolder(v, env) && v.x - bay.qx < BAY.queueGap) {
+        v.msg = "Waiting in line for excavator";
+        cmd.brake = 1;
+        break;
+      }
+      if (follow(v, ai, env, cmd, true)) {
+        ai.route = null;
+        ai.timer = 0;
+        ai.state = "bayQueue";
+      }
+      break;
+    }
+    case "bayQueue": {
+      v.msg = (workingShovel(env)?.ai as ShovelAI | undefined)?.done ? "Waiting: excavator has no face to dig" : "Queued for excavator";
+      cmd.brake = 1;
+      const bay = currentBay(env);
+      if (bay && Math.abs(v.speed) < 0.3 && canBackIn(v, env, bay)) {
+        ai.route = bayRoute(reversePath(v.x, v.z, bay));
+        ai.idx = 0;
+        ai.timer = 0;
+        ai.state = "bayReverse";
+      }
+      break;
+    }
+    case "bayReverse": {
+      v.msg = "Backing in to excavator";
+      if (!ai.route || reverseFollow(v, ai, cmd) || ai.timer > 120) {
+        ai.route = null;
+        ai.timer = 0;
+        cmd.throttle = 0;
+        cmd.brake = 1;
+        ai.state = "loading";
       }
       break;
     }
@@ -275,21 +346,9 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
       break;
     }
     case "toSpot": {
+      // The excavator stepped back along its strip: pull forward to the new stance.
       v.msg = "Positioning at excavator";
-      if (!ai.route) {
-        ai.state = "loading";
-        break;
-      }
-      const sp = loadSpot(env);
-      if (sp && spotTaken(v, env, sp)) {
-        // Another truck is on the spot: hold here instead of circling into it.
-        cmd.throttle = 0;
-        cmd.brake = 1;
-        ai.route = null;
-        ai.state = "loading";
-        break;
-      }
-      if (follow(v, ai, env, cmd, true)) {
+      if (!ai.route || follow(v, ai, env, cmd, true) || ai.timer > 40) {
         ai.route = null;
         ai.timer = 0;
         ai.state = "loading";
@@ -299,25 +358,48 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
     case "loading": {
       v.msg = "Waiting for excavator";
       cmd.brake = 1;
+      const shovel = workingShovel(env);
+      const sai = shovel?.ai as ShovelAI | undefined;
       const full = totalVolume(v.load) >= v.spec.capacity * 0.93;
-      if (full || (ai.timer > 300 && totalVolume(v.load) > 2)) {
-        const coalFrac = v.load[Mat.Coal]! / Math.max(1e-6, totalVolume(v.load));
-        ai.cargoDest = coalFrac >= 0.5 ? "STOCK" : "DUMP";
-        ai.state = "toDump";
-        ai.route = null;
-      }
-      if (ai.state !== "loading") break;
-      // The shovel may have moved to a new face: follow it.
-      const spot = loadSpot(env);
-      const shovel = env.vehicles.find((o) => o.spec.code === "EX-350" && o.mode === "auto");
-      const moving = !!shovel && (shovel.ai as ShovelAI | null)?.phase === "relocate";
-      if (moving) break; // wait for the shovel to settle before positioning
-      if (spot && spotTaken(v, env, spot)) break; // queue behind the truck being loaded
-      if (spot && Math.hypot(spot.x - v.x, spot.z - v.z) > 2.6) {
-        ai.route = { nodeIds: [], pts: line(v.x, v.z, spot.x, spot.z), length: 0 };
-        ai.idx = 0;
-        ai.state = "toSpot";
+      // Leave when full, when the excavator needs the ground to move to its next strip, or after a long wait.
+      const some = totalVolume(v.load) > 0.5;
+      if (full || sai?.release || !shovel || (sai?.done && some) || (ai.timer > 300 && some)) {
+        leaveBay(v, ai, roads);
         break;
+      }
+      if (sai?.phase === "relocate") break; // wait for the shovel to settle before positioning
+      const bay = bayFor(shovel);
+      const dx = bay.sx - v.x;
+      const dz = bay.sz - v.z;
+      if (Math.hypot(dx, dz) > 2.6) {
+        if (dz > 0 && dz < 9 && Math.abs(dx) < 2) {
+          ai.route = bayRoute(line(v.x, v.z, bay.sx, bay.sz));
+          ai.idx = 0;
+          ai.timer = 0;
+          ai.state = "toSpot";
+        } else if (ai.timer > 20) leaveBay(v, ai, roads);
+      }
+      break;
+    }
+    case "tipFwd": {
+      v.msg = "Hauling overburden";
+      if (!ai.route || follow(v, ai, env, cmd, true) || ai.timer > 40) {
+        const tp = ai.tip!;
+        ai.route = bayRoute(tipHook(v.x, v.z, tp.hx, tp.hz, ai.dumpN));
+        ai.idx = 0;
+        ai.timer = 0;
+        ai.state = "tipReverse";
+      }
+      break;
+    }
+    case "tipReverse": {
+      v.msg = "Backing up to tip";
+      if (!ai.route || reverseFollow(v, ai, cmd) || ai.timer > 60) {
+        ai.route = null;
+        ai.timer = 0;
+        cmd.throttle = 0;
+        cmd.brake = 1;
+        ai.state = "dumping";
       }
       break;
     }
@@ -338,6 +420,11 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
           ai.route = { nodeIds: [], pts: pullOutPath(v.x, v.z), length: 0 };
           ai.idx = 0;
           ai.state = "pullOut";
+        } else if (ai.tip) {
+          // Pull forward off the tip and swing back onto the dump road, heading for the pit.
+          ai.route = tipOutRoute(v, ai.tip, roads);
+          ai.idx = 0;
+          ai.tip = null;
         }
       }
       break;
@@ -363,26 +450,151 @@ function line(x0: number, z0: number, x1: number, z1: number): { x: number; z: n
   return Array.from({ length: n + 1 }, (_, i) => ({ x: x0 + ((x1 - x0) * i) / n, z: z0 + ((z1 - z0) * i) / n, h: 0 }));
 }
 
-/** Where a truck should stand to be loaded: beside the working shovel, on its right. */
-/** True when another haul truck is standing on (or just short of) the loading spot. */
-function spotTaken(v: Vehicle, env: Env, spot: { x: number; z: number }): boolean {
-  return env.vehicles.some((o) => {
-    if (o === v || !o.spec.hauler) return false;
-    const st = (o.ai as TruckAI | null)?.state;
-    const near = Math.hypot(o.x - spot.x, o.z - spot.z);
-    // Another truck is being loaded there, or is leaving it and still in the way.
-    return (st === "loading" && near < 5) || (near < 4.5 && Math.abs(o.speed) < 0.6) || (st === "toDump" && near < 7 && totalVolume(o.load) > 1);
-  });
+const bayRoute = (pts: { x: number; z: number; h: number }[]): Route => ({ nodeIds: [], pts, length: 0, laneFrom: pts.length });
+
+/** The auto excavator, if one is working. */
+function workingShovel(env: Env): Vehicle | null {
+  return env.vehicles.find((o) => o.spec.code === "EX-350" && o.mode === "auto" && !!o.ai) ?? null;
 }
 
-export function loadSpot(env: Env): { x: number; z: number } | null {
+/** Loading bay of the working excavator. */
+export function currentBay(env: Env): Bay | null {
+  const ex = workingShovel(env);
+  return ex ? bayFor(ex) : null;
+}
+
+/** Where a truck stands to be loaded: beside the working excavator, on its east side, facing north. */
+export function loadSpot(env: Env): { x: number; z: number; yaw: number } | null {
+  const bay = currentBay(env);
+  return bay ? { x: bay.sx, z: bay.sz, yaw: bay.yaw } : null;
+}
+
+/** West of the ramp foot, on the pit floor: the truck is already inside the working area. */
+function onPitFloor(v: Vehicle): boolean {
+  return v.x < LAYOUT.rampFoot.x - 6 && v.z > 0 && v.z < 48;
+}
+
+function enterBay(v: Vehicle, ai: TruckAI, bay: Bay): void {
+  ai.route = bayRoute(inPath(v.x, v.z, bay));
+  ai.idx = 0;
+  ai.timer = 0;
+  ai.state = "bayIn";
+}
+
+const truckState = (o: Vehicle) => (o.mode === "auto" && o.spec.hauler ? ((o.ai as TruckAI | null)?.state ?? null) : null);
+
+/** Another truck already holds the queue point or is backing in. */
+function bayHolder(v: Vehicle, env: Env): boolean {
+  return env.vehicles.some((o) => o !== v && (truckState(o) === "bayQueue" || truckState(o) === "bayReverse"));
+}
+
+/**
+ * The queued truck may back in once the stance is free: nobody else is backing in or being loaded, the last
+ * loaded truck has driven clear of the hook, and the excavator is not about to move.
+ */
+function canBackIn(v: Vehicle, env: Env, bay: Bay): boolean {
+  const ex = workingShovel(env);
+  const sai = ex?.ai as ShovelAI | undefined;
+  if (!sai || sai.phase === "relocate" || sai.release) return false;
   for (const o of env.vehicles) {
-    if (o.spec.code !== "EX-350" || o.mode !== "auto") continue;
-    const rx = Math.cos(o.yaw);
-    const rz = -Math.sin(o.yaw);
-    return { x: o.x + rx * 7.6, z: o.z + rz * 7.6 };
+    if (o === v || !o.spec.hauler) continue;
+    const st = truckState(o);
+    if (st === "bayReverse" || st === "loading" || st === "toSpot") return false;
+    if (Math.hypot(o.x - bay.sx, o.z - bay.sz) < 9 || Math.hypot(o.x - bay.hx, o.z - bay.hz) < 10) return false;
   }
-  return null;
+  return true;
+}
+
+/** Drive straight out of the stance and onto the exit lane, then by road to the dump or the plant. */
+function leaveBay(v: Vehicle, ai: TruckAI, roads: RoadNetwork): void {
+  const vol = totalVolume(v.load);
+  const coalFrac = v.load[Mat.Coal]! / Math.max(1e-6, vol);
+  ai.cargoDest = vol > 1 && coalFrac >= 0.5 ? "STOCK" : "DUMP";
+  ai.state = "toDump";
+  ai.timer = 0;
+  ai.replanTimer = 0;
+  const road = roads.findRoute("LOAD", ai.cargoDest);
+  if (!road) {
+    ai.route = null;
+    return;
+  }
+  ai.route = joinRoad(exitPath(v.x, v.z), road);
+  ai.idx = 0;
+  ai.dest = ai.cargoDest;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Spoil dump. Tipping where the road ends would bury the road (and block it for every later truck), so the
+// truck pulls a little past the road end, backs round a hook to stand side-on to the road, and tips away
+// from it. Successive loads step along the road and then further out, building a windrow beside the pad.
+// ---------------------------------------------------------------------------------------------
+const TIP_R = 8;
+
+function startTip(v: Vehicle, ai: TruckAI): void {
+  const [hx, hz] = fwdOf(v.yaw);
+  const k = ai.dumpN % 4;
+  const ax = v.x + hx * 4 * k;
+  const az = v.z + hz * 4 * k;
+  ai.tip = { hx, hz, ax, az };
+  ai.route = bayRoute(line(v.x, v.z, ax, az));
+  ai.idx = 0;
+  ai.timer = 0;
+  ai.state = "tipFwd";
+}
+
+/** Reverse from the hook start (facing along h) round to the right until the tail points away from the road. */
+export function tipHook(x0: number, z0: number, hx: number, hz: number, n: number): { x: number; z: number; h: number }[] {
+  const rx = hz;
+  const rz = -hx;
+  const out = 3 + 3 * Math.min(3, Math.floor(n / 12));
+  const pts: { x: number; z: number; h: number }[] = [];
+  const steps = 12;
+  for (let i = 0; i <= steps; i++) {
+    const a = (Math.PI / 2) * (i / steps);
+    // Centre at start + right * R; moving backwards (-h) and turning so that the motion ends along +right.
+    pts.push({ x: x0 + rx * TIP_R * (1 - Math.cos(a)) - hx * TIP_R * Math.sin(a), z: z0 + rz * TIP_R * (1 - Math.cos(a)) - hz * TIP_R * Math.sin(a), h: 0 });
+  }
+  const e = pts[pts.length - 1]!;
+  pts.push({ x: e.x + rx * out, z: e.z + rz * out, h: 0 });
+  return pts;
+}
+
+/** Forward out of the tipping stance, a left swing back onto the road line heading back up it, then the road to the pit. */
+function tipOutRoute(v: Vehicle, tp: { hx: number; hz: number }, roads: RoadNetwork): Route {
+  const [fx, fz] = fwdOf(v.yaw); // facing away from the tip (= -right)
+  const pts: { x: number; z: number; h: number }[] = [{ x: v.x, z: v.z, h: 0 }];
+  const sx = v.x + fx * 3;
+  const sz = v.z + fz * 3;
+  pts.push({ x: sx, z: sz, h: 0 });
+  // Turn left from facing f to facing -h: centre = s + left * R, left of f = (-fz, fx).
+  const cx = sx - fz * TIP_R;
+  const cz = sz + fx * TIP_R;
+  for (let i = 1; i <= 12; i++) {
+    const a = (Math.PI / 2) * (i / 12);
+    // Rotate (s - c) by +a (left turn, counter-clockwise seen from above with x east, z north).
+    const ox = sx - cx;
+    const oz = sz - cz;
+    pts.push({ x: cx + ox * Math.cos(a) - oz * Math.sin(a), z: cz + ox * Math.sin(a) + oz * Math.cos(a), h: 0 });
+  }
+  void tp;
+  const road = roads.findRoute("DUMP", "LOAD");
+  return road ? joinRoad(pts, road) : bayRoute(pts);
+}
+
+/** A manoeuvre path (lane centres) followed by a road route, joined at the road point just ahead of the path's end. */
+function joinRoad(pts: { x: number; z: number; h: number }[], road: Route): Route {
+  const e = pts[pts.length - 1]!;
+  let j = 0;
+  let bd = Infinity;
+  road.pts.forEach((p, i) => {
+    const d = Math.hypot(p.x - e.x, p.z - e.z);
+    if (d < bd) {
+      bd = d;
+      j = i;
+    }
+  });
+  const rest = road.pts.slice(Math.min(road.pts.length - 1, j + 2));
+  return { nodeIds: road.nodeIds, edges: road.edges, pts: [...pts, ...rest], length: road.length, laneFrom: pts.length };
 }
 
 function routeBlocked(r: Route, _roads: RoadNetwork): boolean {
@@ -568,8 +780,12 @@ export interface ShovelAI {
   way: { x: number; z: number }[];
   /** Relocation plans that failed since the last successful dig; skips that many candidates in the plan. */
   skip: number;
+  /** Waiting for the truck in the bay to pull out before moving to the next strip (its tracks cross the stance). */
+  release: boolean;
+  /** Every planned face is dug out. */
+  done: boolean;
 }
-export const newShovelAI = (): ShovelAI => ({ phase: "pick", tx: 0, tz: 0, tipY: 0, surf: 0, drag: 0, t: 0, prevTip: { x: 0, y: 0, z: 0 }, cycles: 0, waiting: false, stx: 0, stz: 0, fail: 0, way: [], skip: 0 });
+export const newShovelAI = (): ShovelAI => ({ phase: "pick", tx: 0, tz: 0, tipY: 0, surf: 0, drag: 0, t: 0, prevTip: { x: 0, y: 0, z: 0 }, cycles: 0, waiting: false, stx: 0, stz: 0, fail: 0, way: [], skip: 0, release: false, done: false });
 
 function moveTo(cur: number, target: number, rate: number, dt: number): { v: number; done: boolean; u: number } {
   const e = target - cur;
@@ -657,9 +873,19 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
         const next = nextStation(v, t, ai.skip);
         if (!next) {
           v.msg = "Dig area mined out - reposition excavator";
+          ai.done = true;
           ai.t = 0;
           break;
         }
+        ai.done = false;
+        // Moving to the next strip drives across the loading stance: send the truck off first.
+        if (next.length > 1 && truckInBay(env)) {
+          ai.release = true;
+          v.msg = "Waiting for truck to pull out";
+          ai.fail = 2;
+          break;
+        }
+        ai.release = false;
         ai.way = next;
         const last = next[next.length - 1]!;
         ai.stx = last.x;
@@ -849,9 +1075,17 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
   stepDrive(v, cmd, env, dt);
 }
 
-/** Excavator faces west so trucks stand on its right (north) side. */
-const FACE_YAW = -Math.PI / 2;
-const ROW_Z = [28.5, 21, 13.5, 6];
+/**
+ * Face plan. The excavator works north-south strips facing south: it digs the face in front of it, then steps
+ * back north along the strip, so it always stands on ground it has not dug. Trucks load on its east side, on
+ * the next strip, which is still undug. When a strip is done it moves east onto that next strip.
+ */
+const FACE_YAW = Math.PI;
+const STRIP_X = [-64, -56.5, -49, -41.5, -34];
+/** First and last station along each strip (the last leaves room for the bay's exit turn north of it). */
+const STATION_Z0 = 6;
+const STATION_Z1 = 25;
+const STATION_STEP = 3;
 
 /** True when the ground at (x,z) lies well below the ground the machine stands on: a dug hole. */
 export function isHole(t: Terrain, fromX: number, fromZ: number, x: number, z: number): boolean {
@@ -859,35 +1093,40 @@ export function isHole(t: Terrain, fromX: number, fromZ: number, x: number, z: n
 }
 const HOLE_DEPTH = 0.9;
 
-/** Dig blocks (west edge of each block's stations). A block is worked in rows, retreating east along each row. */
-const BLOCK_X0 = [-36, -60];
-const BLOCK_LEN = 10;
-/** Undug lane (north of the working rows) used to tram to the next block without crossing a hole. */
-const LANE_Z = 43.5;
-
 /**
- * Candidate next dig stations as waypoint lists, best first: a short step back along the row, the next row in
- * this block, then the first row of the next block via the north lane. Stations inside a hole are never offered.
- * `skip` drops that many candidates, so a plan that failed once is not retried forever.
+ * Candidate next dig stations as waypoint lists, best first: a short step back north along the strip, then the
+ * start of the next strip east (along the north end of the strips, which is never dug, then south down the
+ * undug strip). Stations inside a hole are never offered. `skip` drops that many candidates, so a plan that
+ * failed once is not retried forever.
  */
 function nextStation(v: Vehicle, t: Terrain, skip = 0): { x: number; z: number }[] | null {
-  const row = ROW_Z.reduce((best, z, i) => (Math.abs(z - v.z) < Math.abs(ROW_Z[best]! - v.z) ? i : best), 0);
-  const blk = Math.max(0, BLOCK_X0.findIndex((x0) => v.x >= x0 - 3));
-  const x0 = BLOCK_X0[blk]!;
-  const ok = (c: { x: number; z: number }) => !isHole(t, v.x, v.z, c.x, c.z) && !isHole(t, v.x, v.z, c.x + Math.sin(FACE_YAW) * -2, c.z);
+  const strip = STRIP_X.reduce((best, x, i) => (Math.abs(x - v.x) < Math.abs(STRIP_X[best]! - v.x) ? i : best), 0);
+  const [bx, bz] = [-Math.sin(FACE_YAW), -Math.cos(FACE_YAW)];
+  const ok = (c: { x: number; z: number }) => !isHole(t, v.x, v.z, c.x, c.z) && !isHole(t, v.x, v.z, c.x + bx * 2, c.z + bz * 2);
   const plans: { x: number; z: number }[][] = [];
-  if (v.x < x0 + BLOCK_LEN) plans.push([{ x: v.x + 3, z: ROW_Z[row]! }]);
-  if (row + 1 < ROW_Z.length) plans.push([{ x: v.x, z: ROW_Z[row + 1]! }, { x: x0, z: ROW_Z[row + 1]! }]);
-  const nx = BLOCK_X0[blk + 1];
-  if (nx !== undefined) plans.push([{ x: v.x, z: LANE_Z }, { x: nx, z: LANE_Z }, { x: nx, z: ROW_Z[0]! }]);
+  const x = STRIP_X[strip]!;
+  // (A step shorter than the relocation tolerance would never move the machine.)
+  if (v.z < STATION_Z1 - 1.5) plans.push([{ x, z: Math.min(STATION_Z1, v.z + STATION_STEP) }]);
+  const nx = STRIP_X[strip + 1];
+  if (nx !== undefined) {
+    const lane = Math.max(v.z, STATION_Z1);
+    plans.push([{ x: v.x, z: lane }, { x: nx, z: lane }, { x: nx, z: STATION_Z0 }]);
+  }
   const valid = plans.filter((p) => ok(p[p.length - 1]!));
   return valid[skip] ?? null;
 }
 
+/** A truck is backing into, standing on, or pulling forward to the loading stance. */
+function truckInBay(env: Env): boolean {
+  return env.vehicles.some((o) => {
+    const st = truckState(o);
+    return st === "bayReverse" || st === "loading" || st === "toSpot";
+  });
+}
+
 function nearSpot(o: Vehicle, ex: Vehicle): boolean {
-  const rx = Math.cos(ex.yaw);
-  const rz = -Math.sin(ex.yaw);
-  return Math.hypot(o.x - (ex.x + rx * 7.6), o.z - (ex.z + rz * 7.6)) < 5.5;
+  const bay = bayFor(ex);
+  return Math.hypot(o.x - bay.sx, o.z - bay.sz) < 5.5;
 }
 
 /** The haul truck currently spotted for loading (stopped near the excavator). */
