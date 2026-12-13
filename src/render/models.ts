@@ -452,7 +452,7 @@ function buildHauler(code: "HT-60" | "DT-20", hi: boolean): PartView {
   const ww = big ? 0.9 : 0.5;
   const k = new Kit(hi);
   const wheels: THREE.Group[] = [];
-  const axles: [boolean, number][] = big ? [[true, L * 0.34], [false, -L * 0.3]] : [[true, L * 0.34], [false, -L * 0.2], [false, -L * 0.38]];
+  const axles: [boolean, number][] = big ? [[true, L * 0.34], [false, -L * 0.3]] : [[true, L * 0.34], [false, -L * 0.17], [false, -L * 0.41]];
   for (const [front, z] of axles) {
     for (const s of [-1, 1]) {
       const xs = [s * (W / 2 - 0.15)];
@@ -503,7 +503,7 @@ function buildHauler(code: "HT-60" | "DT-20", hi: boolean): PartView {
       for (const s of [-1, 1]) {
         k.rbox(0.55, 0.08, 1.3, body, s * (W / 2 - 0.25), wr * 2 + 0.05, L * 0.34, 0.03);
         k.cyl(0.28, 0.28, 0.9, M.steel, s * 1.05, wr + 0.35, L * 0.05, "z", 16);
-        k.rbox(0.5, 0.6, 1.5, M.dark, s * (W / 2 - 0.25), wr * 2 + 0.25, -L * 0.29, 0.05);
+        k.rbox(0.5, 0.25, 3.1, M.dark, s * (W / 2 - 0.25), wr * 2 + 0.1, -L * 0.29, 0.05);
       }
       exhaust(k, 0.95, wr + 1.3, L * 0.13, 1.3, 0.07);
     }
@@ -841,16 +841,16 @@ const buildGrader: Builder = (hi) => {
     k.rbox(1.6, 0.35, 0.3, M.dark, 0, 1.0, 3.75, 0.05);
     lampPair(k, 0.55, 1.85, 3.55, 0.12);
     lampPair(k, 0.75, 1.5, -4.15, 0.12, true);
-    for (const s of [-1, 1]) k.rbox(0.8, 0.08, 2.0, M.yellowDark, s * 1.35, wr * 2 + 0.06, -2.3, 0.03);
+    for (const s of [-1, 1]) k.rbox(0.8, 0.08, 2.8, M.yellowDark, s * 1.35, wr * 2 + 0.06, -2.4, 0.03);
     k.cyl(0.12, 0.12, 2.4, M.dark, 0, wr, 2.7, "x", 10);
-    for (const s of [-1, 1]) k.rbox(0.25, 0.35, 1.6, M.dark, s * 1.0, wr, -2.3, 0.05);
+    for (const s of [-1, 1]) k.rbox(0.25, 0.35, 2.2, M.dark, s * 1.0, wr, -2.4, 0.05);
   } else {
     k.box(1.0, 0.5, 7.4, M.yellow, 0, 1.5, 0);
     k.box(2.2, 1.1, 1.6, M.dark, 0, 1.4, -3.2);
   }
   cabin(k, 2.0, 1.8, 2.2, M.yellow, 0, 1.8, -2.4);
   k.into(root);
-  for (const z of [-2.9, -1.7, 2.7]) for (const s of [-1, 1]) {
+  for (const z of [-3.35, -1.45, 2.7]) for (const s of [-1, 1]) {
     const w = makeWheel(wr, 0.7, hi, s * 1.35, wr, z, z > 0);
     wheels.push(w);
     root.add(w);
@@ -988,7 +988,7 @@ function buildServiceTruck(kind: "LT" | "MT", hi: boolean): PartView {
     lampPair(k, 0.9, wr + 0.3, -3.25, 0.12, true);
     for (const s of [-1, 1]) {
       k.rbox(0.5, 0.08, 1.2, body, s * 1.05, wr * 2 + 0.05, 2.5, 0.03);
-      k.rbox(0.55, 0.08, 2.5, M.dark, s * 1.05, wr * 2 + 0.05, -2.25, 0.03);
+      k.rbox(0.55, 0.08, 3.0, M.dark, s * 1.05, wr * 2 + 0.05, -2.15, 0.03);
       k.cyl(0.26, 0.26, 0.8, M.steel, s * 0.95, wr + 0.3, 0.6, "z", 14);
     }
     exhaust(k, 0.95, wr + 1.0, 1.45, 1.4, 0.06);
@@ -997,7 +997,7 @@ function buildServiceTruck(kind: "LT" | "MT", hi: boolean): PartView {
     k.box(1.6, 0.9, 1.3, body, 0, wr + 0.8, 2.85);
   }
   cabin(k, 2.2, 1.7, 1.5, body, 0, wr + 0.5, 1.6);
-  for (const [z, front] of [[2.2, true], [-1.6, false], [-2.9, false]] as [number, boolean][]) {
+  for (const [z, front] of [[2.2, true], [-1.35, false], [-2.95, false]] as [number, boolean][]) {
     for (const s of [-1, 1]) {
       const w = makeWheel(wr, 0.5, hi, s * 1.15, wr, z, front);
       wheels.push(w);
