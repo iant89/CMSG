@@ -3,7 +3,7 @@ import { World } from "../world";
 import { setMode } from "../controls";
 import { LAYOUT } from "../generate";
 import { Mat, MATERIALS, totalVolume } from "../materials";
-import { newPlant, receiveCoal, stepPlant, PLANT, beltTonnes, hopperRoom } from "../plant";
+import { newPlant, receiveCoal, stepPlant, PLANT, beltTonnes, hopperRoom, rejectBeltTonnes } from "../plant";
 import { serialize, deserialize } from "../save";
 import type { TruckAI } from "../ai";
 import { DEFAULT_TERRAIN } from "../terrain";
@@ -29,10 +29,12 @@ describe("prep plant flow", () => {
     expect(beltTonnes(p)).toBeGreaterThan(0);
     expect(p.hopperT).toBeLessThan(30);
     for (let t = 0; t < 400; t += 0.1) clean += stepPlant(p, 0.1);
-    // Mass balance: everything fed comes out as product + refuse.
+    // Mass balance: everything fed comes out as product + rejects (in the silo once off the reject belt).
     expect(p.hopperT).toBe(0);
     expect(beltTonnes(p)).toBe(0);
-    expect(p.productT + p.rejectT).toBeCloseTo(30, 6);
+    expect(rejectBeltTonnes(p)).toBe(0);
+    expect(p.productT + (p.siloT - PLANT.siloStartT) + p.rejectT).toBeCloseTo(30, 6);
+    expect(p.rejectT).toBe(0);
     expect(p.productT).toBeCloseTo(30 * PLANT.yield, 6);
     expect(clean).toBeCloseTo(p.productT, 6);
   });

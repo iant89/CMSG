@@ -8,6 +8,9 @@ import { emptyInput, setMode, stepVehicle, type VehicleInput } from "./controls"
 import { createVehicle, newStats, type Env, type FxKind, type Stats, type Vehicle, type VehicleCode } from "./vehicles";
 import { LAYER_COUNT, type Mat } from "./materials";
 import { newPlant, stepPlant, PLANT, type PlantState } from "./plant";
+import { VALLEY, valleyPoint, type ValleyGeom } from "./valleyGeom";
+
+const VALLEY_START = { dozer: valleyPoint(30, 0), truck: valleyPoint(VALLEY.loopD + 6, VALLEY.lane) };
 
 /** Default start: early morning in mid October at the property. */
 export const START_UTC_MS = Date.UTC(2025, 9, 14, 12, 15, 0);
@@ -42,10 +45,12 @@ export const FLEET_START: { id: string; code: VehicleCode; x: number; z: number;
   { id: "ex1", code: "EX-350", x: LAYOUT.excavator.x, z: LAYOUT.excavator.z, yaw: LAYOUT.excavator.yaw, mode: "auto" },
   { id: "ht1", code: "HT-60", x: 84, z: 92, yaw: Math.PI, mode: "auto" },
   { id: "ht2", code: "HT-60", x: 97, z: 92, yaw: Math.PI, mode: "auto" },
-  { id: "dz1", code: "DZ-8", x: 72, z: 107, yaw: Math.PI, mode: "idle" },
+  // Valley crew: the dozer starts on the fill platform, between the truck lanes, facing down the valley.
+  { id: "dz1", code: "DZ-8", x: VALLEY_START.dozer.x, z: VALLEY_START.dozer.z, yaw: Math.PI, mode: "auto" },
   { id: "wl1", code: "WL-980", x: 79, z: 107, yaw: Math.PI, mode: "idle" },
   { id: "mg1", code: "MG-160", x: 86, z: 107, yaw: Math.PI, mode: "idle" },
-  { id: "dt1", code: "DT-20", x: 93, z: 107, yaw: Math.PI, mode: "idle" },
+  // Reject silo truck: starts on the up lane south of the loop, heading for the silo queue.
+  { id: "dt1", code: "DT-20", x: VALLEY_START.truck.x, z: VALLEY_START.truck.z, yaw: 0, mode: "auto" },
   { id: "bh1", code: "BH-420", x: 100, z: 107, yaw: Math.PI, mode: "idle" },
   { id: "ss1", code: "SS-75", x: 107, z: 107, yaw: Math.PI, mode: "idle" },
   { id: "th1", code: "TH-120", x: 76, z: 112, yaw: Math.PI, mode: "idle" },
@@ -64,6 +69,8 @@ export class World {
   stats: Stats = newStats();
   /** Coal preparation plant fed by the dump pocket and underground feeder. */
   plant: PlantState = newPlant();
+  /** Valley fill geometry for the reject silo truck and the valley dozer. */
+  valley: ValleyGeom;
   utcMs = START_UTC_MS;
   /** Game seconds per real second. */
   timeScale = 60;
@@ -82,6 +89,7 @@ export class World {
     const w = generateWorld(cfg);
     this.terrain = w.terrain;
     this.roads = w.roads;
+    this.valley = w.valley;
     this.baseline = {
       tops: w.terrain.tops.map((a) => new Float32Array(a)),
       spoilMat: new Uint8Array(w.terrain.spoilMat),
@@ -97,6 +105,7 @@ export class World {
       weather: this.weather,
       stats: this.stats,
       plant: this.plant,
+      valley: this.valley,
       fx: (k, x, y, z, n, m) => this.fx(k, x, y, z, n, m),
       rand: this.rand,
     };
@@ -248,6 +257,7 @@ export class World {
       this.stepWetness(this.wetTimer);
       this.wetTimer = 0;
     }
+    this.plant.siloGate = false;
     for (const v of this.vehicles) {
       const inp = v.mode === "player" ? controlInput : emptyInput();
       stepVehicle(v, this.env, this.roads, inp, dt);

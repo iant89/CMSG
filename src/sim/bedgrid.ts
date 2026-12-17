@@ -36,6 +36,9 @@ export interface BedGrid {
   vol: Float32Array;
   /** Per-material volume in each cell, index = cell * MAT_COUNT + material. */
   mix: Float32Array;
+  /** Nothing left to slump at this total with the body down (skips relaxBed until something changes). */
+  settled?: boolean;
+  settledTotal?: number;
 }
 
 export const newBedGrid = (): BedGrid => ({ vol: new Float32Array(BED_NX * BED_NZ), mix: new Float32Array(BED_NX * BED_NZ * MAT_COUNT) });
@@ -57,6 +60,9 @@ export function bedTotal(g: BedGrid): number {
   for (let i = 0; i < g.vol.length; i++) t += g.vol[i]!;
   return t;
 }
+
+/** Height difference (m) past repose below which a heap is treated as at rest. */
+const SLUMP_EPS = 0.01;
 
 function moveCell(g: BedGrid, from: number, to: number, amount: number): void {
   const have = g.vol[from]!;
@@ -140,6 +146,7 @@ export function bedDeposit(v: Truck, wx: number, wz: number, mix: ArrayLike<numb
   let tot = 0;
   for (let m = 0; m < MAT_COUNT; m++) tot += mix[m] ?? 0;
   if (tot <= 0 || sum <= 0) return;
+  g.settled = false;
   for (let k = 0; k < weights.length; k++) {
     const w = weights[k]! / sum;
     if (w < 1e-4) continue;
@@ -152,6 +159,7 @@ export function bedDeposit(v: Truck, wx: number, wz: number, mix: ArrayLike<numb
 export function bedDrain(v: Truck, amount: number): void {
   const g = v.bed;
   if (!g || amount <= 0) return;
+  g.settled = false;
   let left = amount;
   for (let j = 0; j < BED_NZ && left > 1e-9; j++) {
     for (let i = 0; i < BED_NX && left > 1e-9; i++) {
@@ -174,12 +182,16 @@ export function relaxBed(v: Truck, dt: number): void {
   const s = BED_SPECS[v.spec.code];
   const g = v.bed;
   if (!s || !g) return;
+  const tilt = Math.tan((v.j[0] ?? 0) * 0.95);
+  const total = bedTotal(g);
+  // A settled heap with the body down stays settled until material is added, removed or tamped.
+  if (g.settled && tilt < 1e-6 && Math.abs(total - (g.settledTotal ?? -1)) < 1e-4 * Math.max(1, total)) return;
   const vpm = volPerMetre(s, v.spec.capacity);
   const dxm = s.w / BED_NX;
   const dzm = s.l / BED_NZ;
-  const tilt = Math.tan((v.j[0] ?? 0) * 0.95);
   const maxH = maxHeight(s);
   const rate = Math.min(0.5, dt * 6);
+  let moved = 0;
   for (let pass = 0; pass < 2; pass++) {
     for (let j = 0; j < BED_NZ; j++) {
       for (let i = 0; i < BED_NX; i++) {
@@ -187,26 +199,30 @@ export function relaxBed(v: Truck, dt: number): void {
         const h = g.vol[k]! / vpm;
         if (h <= 1e-4) continue;
         // Tallest-first: look at the four neighbours and push to the ones that are too far below.
-        const nb: [number, number, number, number][] = [
-          [i - 1, j, dxm, 0],
-          [i + 1, j, dxm, 0],
-          [i, j - 1, dzm, tilt * dzm],
-          [i, j + 1, dzm, -tilt * dzm],
-        ];
-        for (const [ni, nj, dist, bias] of nb) {
+        for (let n = 0; n < 4; n++) {
+          const ni = n === 0 ? i - 1 : n === 1 ? i + 1 : i;
+          const nj = n === 2 ? j - 1 : n === 3 ? j + 1 : j;
           if (ni < 0 || ni >= BED_NX || nj < 0 || nj >= BED_NZ) continue;
+          const dist = n < 2 ? dxm : dzm;
+          const bias = n === 2 ? tilt * dzm : n === 3 ? -tilt * dzm : 0;
           const nk = nj * BED_NX + ni;
           const diff = h - g.vol[nk]! / vpm + bias - REPOSE * dist;
-          let amt = 0;
-          if (diff > 0) amt = Math.min(g.vol[k]! * 0.25, (diff * 0.5 * vpm) * rate);
-          if (amt > 0) moveCell(g, k, nk, amt);
+          // 1 cm dead band so a heap actually comes to rest instead of trickling forever.
+          if (diff <= SLUMP_EPS) continue;
+          const amt = Math.min(g.vol[k]! * 0.25, diff * 0.5 * vpm * rate);
+          if (amt > 0) {
+            moveCell(g, k, nk, amt);
+            moved += amt;
+          }
         }
         // Over the heap limit: spill into whichever neighbour has the most room.
         const over = g.vol[k]! / vpm - maxH;
         if (over > 0) {
           let best = -1;
           let room = 0;
-          for (const [ni, nj] of nb) {
+          for (let n = 0; n < 4; n++) {
+            const ni = n === 0 ? i - 1 : n === 1 ? i + 1 : i;
+            const nj = n === 2 ? j - 1 : n === 3 ? j + 1 : j;
             if (ni < 0 || ni >= BED_NX || nj < 0 || nj >= BED_NZ) continue;
             const nk = nj * BED_NX + ni;
             const r = maxH - g.vol[nk]! / vpm;
@@ -215,11 +231,17 @@ export function relaxBed(v: Truck, dt: number): void {
               best = nk;
             }
           }
-          if (best >= 0) moveCell(g, k, best, Math.min(over, room * 0.5) * vpm);
+          if (best >= 0) {
+            const amt = Math.min(over, room * 0.5) * vpm;
+            moveCell(g, k, best, amt);
+            moved += amt;
+          }
         }
       }
     }
   }
+  g.settled = moved < 1e-5 * Math.max(1, total);
+  g.settledTotal = bedTotal(g);
 }
 
 /** Highest point of the load above the floor, metres. */
@@ -267,6 +289,7 @@ export function tampBed(v: Truck, wx: number, wy: number, wz: number, radius: nu
     }
   }
   if (!donors.length) return 0;
+  g.settled = false;
   const isDonor = new Set(donors);
   // Receivers: cells outside the footprint that are lower than the bucket, weighted by headroom.
   const recv: { k: number; w: number }[] = [];

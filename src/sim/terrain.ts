@@ -263,7 +263,9 @@ export class Terrain {
     const m = MATERIALS[this.surfaceMaterial(i)]!;
     const wet = this.wet[i]!;
     switch (m.cls) {
-      case "rock": return 3.0;
+      // In-situ rock stands as a highwall; broken rock dumped as spoil (tipped loads, washery rejects)
+      // runs out at its loose angle of repose, about 37 degrees.
+      case "rock": return this.tops[L_SPOIL]![i]! - this.tops[L_SPOIL - 1]![i]! > 0.05 ? 0.75 : 3.0;
       case "coal": return 2.0;
       case "aggregate": return 0.72 * (1 - 0.2 * wet);
       default: return (m.name === "Mud" ? 0.35 : 0.8) * (1 - 0.35 * wet);
