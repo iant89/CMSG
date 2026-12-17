@@ -605,9 +605,16 @@ const buildExcavator: Builder = (lod) => {
   bucket.position.z = dims.Ls;
   const kk = new Kit(lod);
   bucketShell(kk, 1.7, dims.Lk, 0.95, 5);
-  kk.into(bucket);
+  // The shell is modelled opening up with the lip forward. Spin it 180 degrees about the stick axis so the
+  // opening faces the cab (a real excavator bucket curls toward the machine); the lip stays at the tip the
+  // simulation uses.
+  const bucketFlip = new THREE.Group();
+  bucketFlip.rotation.z = Math.PI;
+  bucketFlip.position.y = 0.95 * 0.7;
+  kk.into(bucketFlip);
   const bucketLoad = new BedLoad({ w: 1.5, l: dims.Lk * 0.7, cx: 0, cy: 0.12, cz: dims.Lk * 0.5, rimH: 0.55, heapH: 0.3 }, hi);
-  bucket.add(bucketLoad.mesh);
+  bucketFlip.add(bucketLoad.mesh);
+  bucket.add(bucketFlip);
   stick.add(bucket);
   boom.add(stick);
   house.add(boom);
@@ -617,7 +624,7 @@ const buildExcavator: Builder = (lod) => {
   if (hi) {
     for (const s of [-1, 1]) rams.push(new Ram(house, anchor(house, s * 0.4, 0.3, 1.75), anchor(boom, s * 0.34, -0.2, dims.Lb * 0.38), 0.13, 1.45, M.yellow, M.chrome, lod, M.rubber));
     rams.push(new Ram(boom, anchor(boom, 0, knee[1] + 0.55, dims.Lb * 0.42), anchor(stick, 0, 0.6, -0.8), 0.12, 2.3, M.yellow, M.chrome, lod, M.rubber));
-    rams.push(new Ram(stick, anchor(stick, 0, 0.4, 0.45), anchor(bucket, 0, 1.05, 0.12 * dims.Lk), 0.1, 1.7, M.yellow, M.chrome, lod, M.rubber));
+    rams.push(new Ram(stick, anchor(stick, 0, 0.4, 0.45), anchor(bucket, 0, 0.95 * 0.7 - 1.05, 0.12 * dims.Lk), 0.1, 1.7, M.yellow, M.chrome, lod, M.rubber));
   }
   return {
     root,
