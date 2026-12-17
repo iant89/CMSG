@@ -15,7 +15,7 @@ import type { TruckAI } from "../sim/ai";
  */
 
 const std = (color: number, roughness = 0.75, metalness = 0.15) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
-const PM = {
+export const PM = {
   concrete: std(0xa29e95, 0.95, 0),
   concreteDark: std(0x7d7a73, 0.95, 0),
   clad: std(0xb7c0c6, 0.55, 0.35),
@@ -37,11 +37,11 @@ const PM = {
 };
 
 type V3 = THREE.Vector3;
-const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+export const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Collects transformed geometry per material and merges it into one mesh each. */
-class Batch {
+export class Batch {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();

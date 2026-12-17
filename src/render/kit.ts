@@ -58,7 +58,7 @@ export class Kit {
   /** Segment count for round parts at this detail level. */
   seg(n: number, min = 6): number {
     if (this.ultra) return Math.round(n * 1.75);
-    return this.hi ? n : Math.max(min, Math.round(n / 2.6));
+    return this.hi ? n : Math.max(min, Math.round(n / 1.6));
   }
 
   add(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0): this {

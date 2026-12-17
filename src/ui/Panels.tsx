@@ -64,7 +64,17 @@ function Overview({ ctl, snap }: { ctl: GameController; snap: Snapshot }) {
         <Stat k="On feeder belt" v={p.beltT.toFixed(1)} unit="t" />
         <Stat k="Clean coal stockpile" v={p.productT.toFixed(0)} unit="t" />
         <Stat k="Clean coal produced" v={p.producedT.toFixed(0)} unit="t" />
-        <Stat k="Refuse" v={p.rejectT.toFixed(0)} unit="t" />
+        <Stat k="Rejects on belts" v={p.rejectBeltT.toFixed(1)} unit="t" />
+        <Stat k="Reject silo" v={`${p.siloT.toFixed(0)} / ${p.siloCapT}`} unit="t" />
+        <Stat k="Loaded out" v={p.loadedOutT.toFixed(0)} unit="t" />
+        <Stat k="Silo overflow bin" v={p.rejectT.toFixed(0)} unit="t" />
+      </div>
+      <h4 className="sub">Valley fill</h4>
+      <div className="grid">
+        <Stat k="Lift" v={p.valleyFull ? "Full" : `${p.valleyLift} of ${p.valleyLifts}`} />
+        <Stat k="Platform built" v={p.valleyFront.toFixed(0)} unit="m" />
+        <Stat k="Room left" v={p.valleyRoomM3.toFixed(0)} unit="m³" />
+        <Stat k="Reject loads" v={String(s.rejectLoads ?? 0)} />
       </div>
       <button className="wide" onClick={() => ctl.toggleFeeder()}>{p.feederOn ? "Stop feeder" : "Start feeder"}</button>
       <details open>

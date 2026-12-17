@@ -46,7 +46,7 @@ export interface TruckAI {
 
 export const newTruckAI = (): TruckAI => ({ state: "park", route: null, idx: 0, dest: "LOAD", timer: 0, replanTimer: 0, dumpN: 0, cargoDest: "DUMP", loads: 0, stuck: 0, reverse: 0, blockT: 0 });
 
-function planTo(v: Vehicle, ai: TruckAI, roads: RoadNetwork, dest: string, ahead = false): boolean {
+export function planTo(v: Vehicle, ai: TruckAI, roads: RoadNetwork, dest: string, ahead = false): boolean {
   let from = roads.nearestNode(v.x, v.z);
   if (ahead) {
     // Leaving a loading spot: join the road at the node in front of the truck so it drives straight out
@@ -80,7 +80,7 @@ function planTo(v: Vehicle, ai: TruckAI, roads: RoadNetwork, dest: string, ahead
 }
 
 /** Pure-pursuit road following. Returns true when the end of the route has been reached. */
-function follow(v: Vehicle, ai: TruckAI, env: Env, cmd: DriveCmd, stopAtEnd: boolean): boolean {
+export function follow(v: Vehicle, ai: TruckAI, env: Env, cmd: DriveCmd, stopAtEnd: boolean): boolean {
   const pts = ai.route!.pts;
   const mu = env.terrain.frictionAt(v.x, v.z, env.weather.snowCover);
   // Progress along the route
@@ -247,7 +247,16 @@ export function stepTruckAI(v: Vehicle, env: Env, roads: RoadNetwork, dt: number
         }
         break;
       }
-      const arrived = follow(v, ai, env, cmd, true);
+      let arrived = follow(v, ai, env, cmd, true);
+      if (!arrived && ai.cargoDest === "STOCK") {
+        // Pull up at the staging point instead of running past it onto the silo pad and circling back.
+        const end = ai.route!.pts[ai.route!.pts.length - 1]!;
+        if (ai.idx > ai.route!.pts.length - 6 && Math.hypot(end.x - v.x, end.z - v.z) < 3.5) {
+          cmd.throttle = 0;
+          cmd.brake = 1;
+          arrived = Math.abs(v.speed) < 0.5;
+        }
+      }
       if (arrived) {
         ai.route = null;
         ai.timer = 0;
@@ -655,7 +664,7 @@ function pocketBusy(v: Vehicle, env: Env): boolean {
 }
 
 /** Pure pursuit while reversing along ai.route. Returns true once stopped at the end. */
-function reverseFollow(v: Vehicle, ai: TruckAI, cmd: DriveCmd): boolean {
+export function reverseFollow(v: Vehicle, ai: TruckAI, cmd: DriveCmd): boolean {
   const pts = ai.route!.pts;
   let best = ai.idx;
   let bd = Infinity;

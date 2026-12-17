@@ -4,7 +4,8 @@ import { daylight } from "../sim/solar";
 import { WEATHER_LABEL, type WeatherKind } from "../sim/weather";
 import { World } from "../sim/world";
 import { totalVolume } from "../sim/materials";
-import { PLANT, beltTonnes } from "../sim/plant";
+import { PLANT, beltTonnes, rejectBeltTonnes } from "../sim/plant";
+import { VALLEY, valleyRoom, valleyStatus } from "../sim/valleyGeom";
 import type { Vehicle } from "../sim/vehicles";
 import { GameView } from "../render/view";
 import { InputManager } from "../input/input";
@@ -37,6 +38,16 @@ export interface PlantInfo {
   rejectT: number;
   producedT: number;
   feederOn: boolean;
+  siloT: number;
+  siloCapT: number;
+  rejectBeltT: number;
+  loadedOutT: number;
+  /** Valley fill: current lift (1-based), lifts in all, metres of platform built, volume still to place. */
+  valleyLift: number;
+  valleyLifts: number;
+  valleyFront: number;
+  valleyRoomM3: number;
+  valleyFull: boolean;
 }
 
 export interface Snapshot {
@@ -187,6 +198,20 @@ export class GameController {
   }
 
   /** Start or stop the underground feeder under the dump pocket. */
+  /** Valley fill progress, recomputed every few seconds (it scans the terrain). */
+  private valleyCache: { at: number; info: Pick<PlantInfo, "valleyLift" | "valleyLifts" | "valleyFront" | "valleyRoomM3" | "valleyFull"> } | null = null;
+  private valleyInfo(): Pick<PlantInfo, "valleyLift" | "valleyLifts" | "valleyFront" | "valleyRoomM3" | "valleyFull"> {
+    const w = this.world;
+    if (!this.valleyCache || w.elapsed - this.valleyCache.at > 5) {
+      const st = valleyStatus(w.terrain, w.valley);
+      this.valleyCache = {
+        at: w.elapsed,
+        info: { valleyLift: st.lift + 1, valleyLifts: VALLEY.lifts.length, valleyFront: Math.max(0, st.dFront - st.dHead), valleyRoomM3: valleyRoom(w.terrain, w.valley), valleyFull: st.full },
+      };
+    }
+    return this.valleyCache.info;
+  }
+
   toggleFeeder(): void {
     this.world.plant.feederOn = !this.world.plant.feederOn;
     this.say(this.world.plant.feederOn ? "Feeder started" : "Feeder stopped");
@@ -339,6 +364,11 @@ export class GameController {
         rejectT: w.plant.rejectT,
         producedT: w.plant.producedT,
         feederOn: w.plant.feederOn,
+        siloT: w.plant.siloT,
+        siloCapT: PLANT.siloCapT,
+        rejectBeltT: rejectBeltTonnes(w.plant),
+        loadedOutT: w.plant.loadedOutT,
+        ...this.valleyInfo(),
       },
       inVehicle: veh ? this.info(veh) : null,
       prompt: near ? `Enter ${near.spec.name}` : null,
