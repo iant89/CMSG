@@ -71,6 +71,7 @@ export class GameView {
   private stars: THREE.Points;
   private fogColor = new THREE.Color();
   private dust: ParticleSystem;
+  private grain: ParticleSystem;
   private debris: ParticleSystem;
   private smoke: ParticleSystem;
   private rain: THREE.LineSegments;
@@ -119,10 +120,11 @@ export class GameView {
 
     this.dust = new ParticleSystem(700, 2.6, 0.55, -0.15, 1.4, 0.9);
     this.debris = new ParticleSystem(500, 0.35, 1, 9, 0.3, 0.1, false);
+    this.grain = new ParticleSystem(1600, 0.3, 1, 9.8, 0.08, 0, false, true);
     this.smoke = new ParticleSystem(300, 1.2, 0.5, -0.5, 0.8, 0.8);
     this.snowPts = new ParticleSystem(1800, 0.22, 0.9, 0.0, 0.0, 0.2, false);
     this.snowPts.points.visible = false;
-    this.scene.add(this.dust.points, this.debris.points, this.smoke.points, this.snowPts.points);
+    this.scene.add(this.grain.points, this.dust.points, this.debris.points, this.smoke.points, this.snowPts.points);
     const rp = new Float32Array(2200 * 6);
     const rg = new THREE.BufferGeometry();
     rg.setAttribute("position", new THREE.BufferAttribute(rp, 3));
@@ -143,7 +145,7 @@ export class GameView {
     this.scene.add(plantStatic, this.plant.group, rejectStatic, this.reject.group, shop, this.player);
     this.buildTrees();
     for (const v of world.vehicles) this.addVehicleView(v);
-    world.fx = (k, x, y, z, n, mat) => this.emit(k, x, y, z, n, mat);
+    world.fx = (k, x, y, z, n, mat, y2) => this.emit(k, x, y, z, n, mat, y2);
     this.setQuality("medium");
   }
 
@@ -158,6 +160,7 @@ export class GameView {
     }
     this.dust.quality = this.quality.particles;
     this.debris.quality = this.quality.particles;
+    this.grain.quality = Math.max(0.5, this.quality.particles);
     this.smoke.quality = this.quality.particles;
     this.camera.far = this.quality.viewDistance + 300;
     this.camera.updateProjectionMatrix();
@@ -277,7 +280,7 @@ export class GameView {
     return { terrain: this.terrain.triangles, vehicles, vehiclesHigh, vehiclesCloseUp, scene: triangleCount(this.scene) };
   }
 
-  private emit(kind: string, x: number, y: number, z: number, n: number, mat?: Mat): void {
+  private emit(kind: string, x: number, y: number, z: number, n: number, mat?: Mat, y2?: number): void {
     const r = this.rng;
     const col = this.tmpC;
     for (let i = 0; i < n; i++) {
@@ -293,6 +296,20 @@ export class GameView {
         case "mud": {
           col.setHex(kind === "coal" ? 0x202024 : mat !== undefined ? MATERIALS[mat]!.color : 0x7a6a50);
           for (let k = 0; k < 4; k++) this.debris.spawn(x + (r() - 0.5), y, z + (r() - 0.5), (r() - 0.5) * 3, 1 + r() * 3, (r() - 0.5) * 3, 0.9 + r() * 0.6, col);
+          break;
+        }
+        case "pour": {
+          // Loose material streaming off the bucket lip: grains in a narrow sheet that falls under
+          // gravity, tinted per grain, and removed when they reach the surface they are falling onto.
+          const base = mat !== undefined ? MATERIALS[mat]!.color : 0x7a6a50;
+          const land = y2 ?? y - 3;
+          const fall = Math.max(0.05, Math.sqrt(Math.max(0.01, (2 * (y - land)) / 9.8)));
+          const reach = 0.8;
+          for (let k = 0; k < 2; k++) {
+            const sh = 0.8 + r() * 0.9;
+            col.setHex(base).multiplyScalar(sh);
+            this.grain.spawn(x + (r() - 0.5) * 1.3, y - r() * 0.15, z + (r() - 0.5) * 0.5, (r() - 0.5) * reach, -0.5 - r() * 1.5, (r() - 0.5) * reach, fall * (0.95 + r() * 0.1), col);
+          }
           break;
         }
         case "exhaust":
@@ -388,6 +405,7 @@ export class GameView {
     const wz = Math.cos(w.weather.windDir) * w.weather.windSpeed;
     this.dust.update(dt, wx, wz);
     this.debris.update(dt, wx, wz);
+    this.grain.update(dt, 0, 0);
     this.smoke.update(dt, wx, wz);
     this.plant.update(dt, 1 - daylight(w.sun.elevation));
     this.reject.update(dt);

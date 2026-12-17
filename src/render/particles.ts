@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { pointUV, texture } from "three/tsl";
 
 /** CPU particle pool rendered as sprites in one Points draw call. Wind-driven. */
 export class ParticleSystem {
@@ -10,11 +11,11 @@ export class ParticleSystem {
   private maxLife: Float32Array;
   private head = 0;
   private geo: THREE.BufferGeometry;
-  private mat: THREE.PointsMaterial;
+  private mat: THREE.PointsNodeMaterial;
   /** 0..1 fraction of the pool that spawn() may use (quality scaling). */
   quality = 1;
 
-  constructor(readonly count: number, size: number, opacity: number, private gravity: number, private drag: number, private windInfluence: number, private fade = true) {
+  constructor(readonly count: number, size: number, opacity: number, private gravity: number, private drag: number, private windInfluence: number, private fade = true, crisp = false) {
     this.pos = new Float32Array(count * 3).fill(-9999);
     this.col = new Float32Array(count * 3);
     this.vel = new Float32Array(count * 3);
@@ -23,7 +24,10 @@ export class ParticleSystem {
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
     this.geo.setAttribute("color", new THREE.BufferAttribute(this.col, 3));
-    this.mat = new THREE.PointsMaterial({ size, vertexColors: true, transparent: true, opacity, depthWrite: false, sizeAttenuation: true, map: softSprite() });
+    // Point sprites need pointUV: a plain `map` on a PointsMaterial samples a missing uv attribute in the
+    // node renderer and comes out fully transparent.
+    this.mat = new THREE.PointsNodeMaterial({ size, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true });
+    this.mat.opacityNode = texture(crisp ? hardSprite() : softSprite(), pointUV).a.mul(opacity);
     this.points = new THREE.Points(this.geo, this.mat);
     this.points.frustumCulled = false;
   }
@@ -71,7 +75,7 @@ export class ParticleSystem {
     (this.geo.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
   }
 
-  get material(): THREE.PointsMaterial {
+  get material(): THREE.PointsNodeMaterial {
     return this.mat;
   }
 }
@@ -90,4 +94,21 @@ function softSprite(): THREE.Texture {
   g.fillRect(0, 0, 64, 64);
   sprite = new THREE.CanvasTexture(c);
   return sprite;
+}
+
+let hard: THREE.Texture | null = null;
+/** Small round grain with a nearly hard edge, for gravel and soil pouring out of a bucket. */
+function hardSprite(): THREE.Texture {
+  if (hard) return hard;
+  const c = document.createElement("canvas");
+  c.width = c.height = 32;
+  const g = c.getContext("2d")!;
+  const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  grd.addColorStop(0, "rgba(255,255,255,1)");
+  grd.addColorStop(0.7, "rgba(255,255,255,1)");
+  grd.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 32, 32);
+  hard = new THREE.CanvasTexture(c);
+  return hard;
 }
