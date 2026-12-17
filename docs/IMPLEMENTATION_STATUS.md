@@ -23,7 +23,7 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | 15 | Dynamic weather | 🟡 | 8 conditions, blending, wind, temperature, snow cover, lightning; wet ground lowers traction and darkens terrain. Rain does not yet create puddles, erosion or drainage. |
 | 16 | Day/night cycle | ✅ | NOAA astronomical sun (lat/lon/date/tilt), twilight, moon/stars, time speed control. Sky is a colour model, not physical scattering. |
 | 17 | Persistent terrain modifications | ✅ | Versioned save, terrain delta, autosave (round trip tested). |
-| 18 | Responsive mobile interface | ✅ *manual* | Portrait + landscape, bottom tab bar sheet, Fleet/Map/Mine/Menu. Checked at 844×390 and 390×844. |
+| 18 | Responsive mobile interface | ✅ *manual* | Portrait + landscape. Menu system (2026-12-17): animated title screen, loading screen with progress, pause menu (Esc / Start / HUD button; freezes the sim), full-screen tabbed Settings, Operations panel (Mine/Fleet/Map, LB/RB or [ ] to switch). Keyboard and gamepad menu navigation (`src/ui/nav.ts`), synthesised UI clicks (`src/ui/sfx.ts`). Checked with headless WebGL screenshots at 390×844, 844×390 and 1280×720; not yet on a real iPhone or with a real controller. |
 
 ## Fleet (carried over from the previous game)
 
