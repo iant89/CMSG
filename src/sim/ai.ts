@@ -845,6 +845,21 @@ export function dumpPose(dims: ReturnType<typeof diggerDims>, r: number, dy: num
   return best;
 }
 
+/** Height of the bed rim plus the standing heap, relative to the truck's ground level. */
+function bedTopY(truck: Vehicle): number {
+  const s = BED_SPECS[truck.spec.code];
+  if (!s) return 3.9;
+  return s.floorY + s.rimH + Math.max(0.2, bedPeak(truck) - s.rimH);
+}
+/** Bucket-lip height for tipping into a bed, above the truck's ground level (the highest the arm tips reliably at bed-centre reach). */
+function dumpHeight(_truck: Vehicle): number {
+  return 4.4;
+}
+/** Height the lip is carried at while swinging over or away from a truck: clear of the walls, the heap and the bucket body. */
+function clearHeight(truck: Vehicle): number {
+  return Math.max(dumpHeight(truck), bedTopY(truck) + 0.7);
+}
+
 export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
   const ai = v.ai as ShovelAI;
   const d = v.digger!;
@@ -976,11 +991,21 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       const bedX = truck.x - tfx * aim;
       const bedZ = truck.z - tfz * aim;
       const bd = Math.hypot(bedX - v.x, bedZ - v.z);
-      const ok = armToward(v, env, v.x + Math.sin(v.yaw + ang) * bd, truck.y + 4.4, v.z + Math.cos(v.yaw + ang) * bd, -2.25, ang, dt);
+      // Lift the bucket clear above the bed walls and heap first (holding the swing), then swing over at that
+      // height. Only descend to the tipping height once the swing has arrived.
+      const clearY = truck.y + clearHeight(truck);
+      const swingErr = Math.abs(wrapAngle(ang - d.swing));
+      const lifted = tip0.y > truck.y + bedTopY(truck) + 0.3;
+      const swingHold = !lifted && swingErr > 0.3 && ai.t < 8;
+      const wantY = swingErr > 0.15 ? clearY : truck.y + dumpHeight(truck);
+      // The arm reaches less far the higher it lifts, so travel with the lip pulled in a little and reach out
+      // over the bed once the swing has arrived.
+      const rr = swingErr > 0.15 ? Math.max(bd - 2.5, 4.5) : bd;
+      const ok = armToward(v, env, v.x + Math.sin(v.yaw + ang) * rr, wantY, v.z + Math.cos(v.yaw + ang) * rr, -2.25, swingHold ? d.swing : ang, dt);
       void dist;
       // A truck parked skewed or close can leave the joint tolerance unreachable; the dump phase servos
       // to the bed itself, so move on after a while rather than hang here.
-      if (ok || ai.t > 15) {
+      if ((ok && !swingHold) || ai.t > 15) {
         ai.phase = "dump";
         ai.t = 0;
       }
@@ -997,7 +1022,7 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
         const bedZ = truck.z - tfz * aim;
         const ang = wrapAngle(Math.atan2(bedX - v.x, bedZ - v.z) - v.yaw);
         const bd = Math.hypot(bedX - v.x, bedZ - v.z);
-        const ik = dumpPose(dims, bd - dims.fwd, truck.y + 4.4 - (v.y + dims.h));
+        const ik = dumpPose(dims, bd - dims.fwd, truck.y + dumpHeight(truck) - (v.y + dims.h));
         const off = Math.hypot(tip0.x - bedX, tip0.z - bedZ);
         if (off > 4.5 && d.loadVol > 0.02) {
           ai.phase = "swingTo";
@@ -1028,7 +1053,10 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
         if (tr && needsLevelling(tr)) {
           ai.phase = "tamp";
           ai.tampT = 0;
-        } else ai.phase = "swingBack";
+        } else {
+          ai.phase = "swingBack";
+          ai.t = 0;
+        }
       }
       break;
     }
@@ -1037,6 +1065,7 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       const s = truck ? BED_SPECS[truck.spec.code] : undefined;
       if (!truck || !s || ai.tampT > 10 || bedPeak(truck) <= s.rimH + 0.2) {
         ai.phase = "swingBack";
+        ai.t = 0;
         break;
       }
       v.msg = "Levelling load";
@@ -1047,6 +1076,24 @@ export function stepShovelAI(v: Vehicle, env: Env, dt: number): void {
       break;
     }
     case "swingBack": {
+      // Leaving the truck: stay up at carrying height until the bucket has swung well clear of the bed,
+      // then come down. Never swing with the bucket low over the walls.
+      const bt = truckInReach(v, env);
+      if (bt) {
+        const ang = wrapAngle(Math.atan2(bt.x - v.x, bt.z - v.z) - v.yaw);
+        if (Math.abs(wrapAngle(ang - d.swing)) < 0.7) {
+          const clearY = bt.y + clearHeight(bt);
+          const lifted = tip0.y > bt.y + bedTopY(bt) + 0.3;
+          const hold = !lifted && ai.t < 10;
+          // Keep the bucket's tilt while it climbs: curling it in first drags the lip down through the load.
+          // Pull the lip in as it climbs: the arm cannot lift as high at full reach.
+          const r0 = Math.hypot(tip0.x - v.x, tip0.z - v.z);
+          const r1 = hold ? Math.max(r0 - 0.08, 4.5) : r0;
+          const k = r0 > 0.01 ? r1 / r0 : 1;
+          armToward(v, env, v.x + (tip0.x - v.x) * k, Math.max(tip0.y, clearY), v.z + (tip0.z - v.z) * k, lifted ? -2.25 : tip0.a3, hold ? d.swing : 0, dt);
+          break;
+        }
+      }
       const ok = armToward(v, env, v.x + Math.sin(v.yaw) * 6.5, v.y + 2.2, v.z + Math.cos(v.yaw) * 6.5, -1.25, 0, dt);
       if (ok) ai.phase = "pick";
       break;
@@ -1180,6 +1227,20 @@ export function needsLevelling(truck: Vehicle): boolean {
 }
 
 /** The haul truck currently spotted for loading (stopped near the excavator). */
+/** Any dump truck standing within reach, whether or not it is still being loaded (a full one is not 'loading'). */
+function truckInReach(v: Vehicle, env: Env): Vehicle | null {
+  let best: Vehicle | null = null;
+  let bd = 11;
+  for (const o of env.vehicles) {
+    if (o === v || !BED_SPECS[o.spec.code]) continue;
+    const dd = Math.hypot(o.x - v.x, o.z - v.z);
+    if (dd < bd) {
+      bd = dd;
+      best = o;
+    }
+  }
+  return best;
+}
 function loadingTruck(v: Vehicle, env: Env): Vehicle | null {
   for (const o of env.vehicles) {
     if (!o.spec.hauler || o.mode !== "auto") continue;
