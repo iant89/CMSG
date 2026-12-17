@@ -72,6 +72,26 @@ export class Batch {
     this.q.setFromUnitVectors(UP, d.divideScalar(len));
     this.add(new THREE.BoxGeometry(s, len, s), mat, this.m.compose(a.clone().add(b).multiplyScalar(0.5), this.q, v3(1, 1, 1)));
   }
+  /**
+   * Flat rubber slab from a to b, `w` wide across `side` and `t` thick, centred `yc` above the
+   * line a-b. Used for belt surfaces; the basis is right-handed so normals face out.
+   */
+  slab(a: V3, b: V3, side: V3, w: number, t: number, yc: number, mat: THREE.Material): void {
+    const d = b.clone().sub(a);
+    const len = d.length();
+    if (len < 1e-4) return;
+    const z = d.divideScalar(len);
+    const x = side.clone().normalize();
+    const y = z.clone().cross(x);
+    this.m.makeBasis(x, y, z);
+    this.m.setPosition(a.clone().add(b).multiplyScalar(0.5).add(v3(0, yc, 0)));
+    this.add(new THREE.BoxGeometry(w, t, len), mat, this.m);
+  }
+  /** Cylinder (pulley or drum) of radius r and length len, centred at p with its axis along `axis`. */
+  drum(r: number, len: number, p: V3, axis: V3, mat: THREE.Material): void {
+    this.q.setFromUnitVectors(UP, axis.clone().normalize());
+    this.add(new THREE.CylinderGeometry(r, r, len, 14), mat, this.m.compose(p, this.q, v3(1, 1, 1)));
+  }
   build(): THREE.Group {
     const g = new THREE.Group();
     for (const [mat, list] of this.parts) {
@@ -233,6 +253,8 @@ export class PlantView {
       b.box(0.25, 0.9, 0.25, p.x + 2.4, t.heightAt(p.x + 2.4, p.z) + 0.45, p.z, s % 8 < 4 ? PM.rail : PM.stripe);
       b.box(0.25, 0.9, 0.25, p.x - 2.4, t.heightAt(p.x - 2.4, p.z) + 0.45, p.z, s % 8 < 4 ? PM.rail : PM.stripe);
     }
+    // Belt through the tunnel (mostly under grade, but the tail and portal stay visible).
+    this.belt(b, this.feed, 0, portalS);
     this.gallery(b, this.feed, portalS, len);
 
     // ---------------------------------------------------------------- crusher house at the head
@@ -389,6 +411,7 @@ export class PlantView {
     const lo = new Batch();
     lo.box(ph * 2 + 3, 1.6, ph * 2 + 3, H.x, hp + 0.3, H.z + 0.8, PM.concreteDark);
     lo.member(along(this.feed, portalS), head, 1.6, PM.steel);
+    this.belt(lo, this.feed, 0, len);
     lo.box(5.2, 3, 1, portal.x, pg + 1.5, portal.z, PM.concrete);
     lo.box(7, 6, 5, ch.x, chY + 3, ch.z, PM.clad);
     lo.box(bw, bh, bd, B.x, hb + bh / 2, bz, PM.clad);
@@ -396,8 +419,10 @@ export class PlantView {
     lo.box(7, 5, 6, B.x - 3, hb + bh + 2.5, bz - 1, PM.clad);
     lo.box(ww, wh, wd, wxc, hb + wh / 2, bz, PM.steel);
     lo.member(this.stacker.a, this.stacker.b, 1.4, PM.steel);
+    this.belt(lo, this.stacker, 0, this.stacker.a.distanceTo(this.stacker.b));
     lo.cyl(1.4, 1.4, pileTop - pileY, pile.x, pileY + (pileTop - pileY) / 2, pile.z, PM.concreteDark, 8);
     lo.member(refuseRun.a, refuseRun.b, 1.2, PM.steel);
+    this.belt(lo, refuseRun, 0, refuseRun.a.distanceTo(refuseRun.b));
     lo.box(4, 6, 4, rp.x, hb + 3, rp.z, PM.rust);
     lo.cyl(6.4, 6.4, 3.1, th.x, ty + 1.55, th.z, PM.concrete, 16);
     this.lo = lo.build();
@@ -426,7 +451,7 @@ export class PlantView {
     const off = (p: V3, sx: number, sy: number) => p.clone().addScaledVector(side, sx).add(v3(0, sy, 0));
     // Stringers, belt and walkway.
     for (const s of [-0.7, 0.7]) b.member(off(a, s, -0.25), off(e, s, -0.25), 0.18, PM.steel);
-    b.member(off(a, 0, 0), off(e, 0, 0), 0.06, PM.belt);
+    this.belt(b, r, s0, s1);
     b.member(off(a, 1.5, -0.45), off(e, 1.5, -0.45), 0.08, PM.steelGrey);
     const walk = new THREE.Vector3();
     const n = Math.max(1, Math.floor(a.distanceTo(e) / 0.9));
@@ -448,6 +473,25 @@ export class PlantView {
       b.member(off(p, -1.2, -0.45), off(p, 2.1, -0.45), 0.22, PM.steel);
       b.box(1.0, 0.5, 1.0, ...off(v3(p.x, g + 0.15, p.z), -1.2, 0).toArray(), PM.concrete);
       b.box(1.0, 0.5, 1.0, ...off(v3(p.x, g + 0.15, p.z), 2.1, 0).toArray(), PM.concrete);
+    }
+  }
+
+  /**
+   * Rubber belt on a run from s0 to s1: a 1 m wide carrying (top) run on the stringers, a narrower
+   * return run hanging beneath, and drum pulleys at both ends of the section.
+   */
+  private belt(b: Batch, r: Run, s0: number, s1: number): void {
+    const a = along(r, s0);
+    const e = along(r, s1);
+    const dir = e.clone().sub(a);
+    if (dir.lengthSq() < 1e-6) return;
+    dir.normalize();
+    const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    b.slab(a, e, side, 1.0, 0.1, -0.05, PM.belt); // top run, surface at the run line
+    b.slab(a, e, side, 0.8, 0.06, -0.6, PM.belt); // return run
+    for (const p of [a, e]) {
+      b.drum(0.22, 1.1, p.clone().add(v3(0, -0.05, 0)), side, PM.steelGrey);
+      b.drum(0.16, 1.1, p.clone().add(v3(0, -0.6, 0)), side, PM.steelGrey);
     }
   }
 
