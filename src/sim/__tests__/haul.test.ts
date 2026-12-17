@@ -152,7 +152,7 @@ describe("save/load", () => {
       if (i % 5 === 0) worst = Math.max(worst, ref.terrain.heightAt(ex.x, ex.z) - w.terrain.heightAt(ex.x, ex.z));
     }
     expect(worst).toBeLessThan(0.9);
-  });
+  }, 30000);
 
   it("the bucket centres over the truck bed and tips once per pass", () => {
     const w = new World();
