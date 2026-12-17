@@ -159,7 +159,7 @@ export interface Stats {
 }
 export const newStats = (): Stats => ({ coalMinedT: 0, overburdenM3: 0, coalDeliveredT: 0, spoilDumpedM3: 0, loadsHauled: 0, rejectLoads: 0, fuelUsed: 0, cash: 25000 });
 
-export type FxKind = "dust" | "rock" | "coal" | "mud" | "exhaust" | "spark";
+export type FxKind = "dust" | "rock" | "coal" | "mud" | "exhaust" | "spark" | "pour";
 export interface Env {
   terrain: Terrain;
   vehicles: Vehicle[];
@@ -169,7 +169,7 @@ export interface Env {
   plant?: PlantState;
   /** Valley fill geometry (reject trucks and the valley dozer). Absent in bare test environments. */
   valley?: ValleyGeom;
-  fx: (kind: FxKind, x: number, y: number, z: number, n: number, mat?: Mat) => void;
+  fx: (kind: FxKind, x: number, y: number, z: number, n: number, mat?: Mat, y2?: number) => void;
   rand: () => number;
 }
 
@@ -472,10 +472,13 @@ export function bucketStep(env: Env, owner: Vehicle, b: BucketCtx, dt: number): 
       bedDeposit(target, b.tip.x, b.tip.z, mix, move);
       const spill = rel - move;
       if (spill > 1e-4) for (let i = 0; i < MAT_COUNT; i++) if (mix[i]! > 0) t.deposit(b.tip.x + 2.5, b.tip.z, mix[i]! * (spill / rel), i as Mat, 2);
-      env.fx("rock", b.tip.x, b.tip.y - 0.5, b.tip.z, 1, dominantMaterial(mix));
+      env.fx("pour", b.tip.x, b.tip.y - 0.1, b.tip.z, Math.ceil(rel * 30), dominantMaterial(mix), target.y + 1.9);
+      env.fx("dust", b.tip.x, target.y + 2, b.tip.z, 1, dominantMaterial(mix));
     } else {
       for (let i = 0; i < MAT_COUNT; i++) if (mix[i]! > 1e-4) t.deposit(b.tip.x, b.tip.z, mix[i]!, i as Mat, 1.8 + Math.cbrt(rel));
-      env.fx("dust", b.tip.x, t.heightAt(b.tip.x, b.tip.z) + 0.2, b.tip.z, 1);
+      const gy = t.heightAt(b.tip.x, b.tip.z);
+      env.fx("pour", b.tip.x, b.tip.y - 0.1, b.tip.z, Math.ceil(rel * 30), dominantMaterial(mix), gy);
+      env.fx("dust", b.tip.x, gy + 0.2, b.tip.z, 1);
     }
   }
   return removedTotal;

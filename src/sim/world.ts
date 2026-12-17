@@ -39,7 +39,7 @@ export interface PlayerInput {
   crouch: boolean;
 }
 
-export type FxSink = (kind: FxKind, x: number, y: number, z: number, n: number, mat?: Mat) => void;
+export type FxSink = (kind: FxKind, x: number, y: number, z: number, n: number, mat?: Mat, y2?: number) => void;
 
 export const FLEET_START: { id: string; code: VehicleCode; x: number; z: number; yaw: number; mode: "idle" | "auto" }[] = [
   { id: "ex1", code: "EX-350", x: LAYOUT.excavator.x, z: LAYOUT.excavator.z, yaw: LAYOUT.excavator.yaw, mode: "auto" },
@@ -106,7 +106,7 @@ export class World {
       stats: this.stats,
       plant: this.plant,
       valley: this.valley,
-      fx: (k, x, y, z, n, m) => this.fx(k, x, y, z, n, m),
+      fx: (k, x, y, z, n, m, y2) => this.fx(k, x, y, z, n, m, y2),
       rand: this.rand,
     };
     if (withFleet) for (const f of FLEET_START) this.addVehicle(f.id, f.code, f.x, f.z, f.yaw, f.mode);

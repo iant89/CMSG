@@ -56,10 +56,10 @@ export function mixColor(load: ArrayLike<number>): [number, number, number] {
 /** Size of surface lumps (metres) for a material: blasted rock is chunky, soil and mud smooth. */
 export function lumpSize(mat: number): number {
   switch (MATERIALS[mat]!.cls) {
-    case "rock": return 0.2;
-    case "coal": return 0.12;
-    case "aggregate": return 0.08;
-    default: return 0.05;
+    case "rock": return 0.1;
+    case "coal": return 0.07;
+    case "aggregate": return 0.05;
+    default: return 0.03;
   }
 }
 
@@ -78,6 +78,21 @@ export function heapHeight(f: number, u: number, v: number, rimH: number, heapH:
   const dome = (1 - u * u) * (1 - vs * vs * vs * vs);
   // Tilting piles the load against the tailgate end.
   return f * top * (base + (1 - base) * dome);
+}
+
+/**
+ * Fine granular relief in -0.5..0.5 for a point (a, b) in metres: two octaves of value noise at
+ * grain scale (about 4 and 11 cm) so loose dirt or gravel reads as grains, not as rounded lumps.
+ */
+export function grainNoise(a: number, b: number): number {
+  return valueNoise(a * 24, b * 24) * 0.45 + valueNoise(a * 9 + 40, b * 9 - 17) * 0.55 - 0.5;
+}
+
+/** Per-grain brightness multiplier: mostly mild variation with the odd dark or pale stone. */
+export function grainShade(i: number, j: number): number {
+  const h = hash2(i * 3 + 101, j * 5 + 7);
+  const stone = hash2(i + 977, j + 313);
+  return 0.72 + h * 0.5 + (stone > 0.9 ? -0.32 : stone < 0.06 ? 0.3 : 0);
 }
 
 /** Cheap deterministic hash noise in 0..1. */

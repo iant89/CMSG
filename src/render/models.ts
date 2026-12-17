@@ -612,7 +612,7 @@ const buildExcavator: Builder = (lod) => {
   bucketFlip.rotation.z = Math.PI;
   bucketFlip.position.y = 0.95 * 0.7;
   kk.into(bucketFlip);
-  const bucketLoad = new BedLoad({ w: 1.5, l: dims.Lk * 0.7, cx: 0, cy: 0.12, cz: dims.Lk * 0.5, rimH: 0.55, heapH: 0.3 }, hi);
+  const bucketLoad = new BedLoad({ w: 1.5, l: dims.Lk * 0.7, cx: 0, cy: 0.12, cz: dims.Lk * 0.5, rimH: 0.55, heapH: 0.3 }, hi, hi);
   bucketFlip.add(bucketLoad.mesh);
   bucket.add(bucketFlip);
   stick.add(bucket);
@@ -838,7 +838,7 @@ function buildRigidHauler(lod: Lod): PartView {
     }
   }
   bk.into(bed);
-  const bedLoad = new BedLoad(bedBox("HT-60", bed), hi);
+  const bedLoad = new BedLoad(bedBox("HT-60", bed), hi, hi);
   bed.add(bedLoad.mesh);
   root.add(bed);
   const rams: Ram[] = [];
@@ -1010,7 +1010,7 @@ function buildArticulatedHauler(lod: Lod): PartView {
     }
   }
   bk.into(bed);
-  const bedLoad = new BedLoad(bedBox("DT-20", bed), hi);
+  const bedLoad = new BedLoad(bedBox("DT-20", bed), hi, hi);
   bed.add(bedLoad.mesh);
   root.add(bed);
   const rams: Ram[] = [];
@@ -1235,7 +1235,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", lod: Lod): PartView {
   if (hi) fk.slats(5, [-0.55, 0.3, 0], [0.55, 0.3, 0], [0.04, 0.6, 0.04], M.steel);
   fk.into(forks);
   forks.visible = false;
-  const loadMesh = new BedLoad({ w: bw * 0.88, l: (1.5 * s + 0.5) * 0.72, cx: 0, cy: -0.02, cz: (1.5 * s + 0.5) * 0.45, rimH: (0.9 * s + 0.3) * 0.55, heapH: 0.25 * s }, hi);
+  const loadMesh = new BedLoad({ w: bw * 0.88, l: (1.5 * s + 0.5) * 0.72, cx: 0, cy: -0.02, cz: (1.5 * s + 0.5) * 0.45, rimH: (0.9 * s + 0.3) * 0.55, heapH: 0.25 * s }, hi, hi);
   bucket.add(bkt, loadMesh.mesh, forks);
   arm.add(bucket);
   root.add(arm);
@@ -1305,7 +1305,7 @@ function loaderRig(kind: "WL" | "SS" | "BH", lod: Lod): PartView {
       rk.box(0.8, 0.5, 0.1, M.steel, 0, 0.25, 0.05);
     }
     rk.into(rBucket);
-    rLoad = new BedLoad({ w: 0.7, l: BD.Lk * 0.7, cx: 0, cy: 0.08, cz: BD.Lk * 0.5, rimH: 0.32, heapH: 0.2 }, hi);
+    rLoad = new BedLoad({ w: 0.7, l: BD.Lk * 0.7, cx: 0, cy: 0.08, cz: BD.Lk * 0.5, rimH: 0.32, heapH: 0.2 }, hi, hi);
     rBucket.add(rLoad.mesh);
     rStick.add(rBucket);
     rBoom.add(rStick);

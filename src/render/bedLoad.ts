@@ -2,7 +2,8 @@ import * as THREE from "three/webgpu";
 import { MATERIALS, MAT_COUNT } from "../sim/materials";
 import { BED_NX, BED_NZ, BED_SPECS, volPerMetre, type BedGrid } from "../sim/bedgrid";
 import type { Vehicle } from "../sim/vehicles";
-import { EMPTY_FILL, fillFraction, hash2, heapHeight, lumpSize, materialShares, pickMaterial, valueNoise } from "./loadShape";
+import { createGrainMaterial } from "./grainMaterial";
+import { EMPTY_FILL, fillFraction, grainNoise, grainShade, hash2, heapHeight, lumpSize, materialShares, pickMaterial, valueNoise } from "./loadShape";
 
 /** Placement of the load area in the parent's local space; y is the floor surface. */
 export interface LoadBox {
@@ -24,6 +25,9 @@ export interface LoadBox {
  * Add `mesh` to the parent group and call `updateBed` / `updateMix` each frame; it only rebuilds
  * its geometry when the load changes.
  */
+let grainMat: THREE.MeshStandardNodeMaterial | null = null;
+const grainMaterial = (): THREE.MeshStandardNodeMaterial => (grainMat ??= createGrainMaterial());
+
 export class BedLoad {
   readonly mesh: THREE.Mesh;
   private pos: THREE.BufferAttribute;
@@ -33,9 +37,10 @@ export class BedLoad {
   private key = "";
   private col3 = new THREE.Color();
 
-  constructor(private box: LoadBox, hi: boolean) {
-    this.nx = hi ? 18 : 6;
-    this.nz = hi ? 30 : 10;
+  /** `fine` (buckets, medium/high) uses a grid dense enough for grain-scale relief. */
+  constructor(private box: LoadBox, hi: boolean, private fine = false) {
+    this.nx = fine ? 28 : hi ? 18 : 6;
+    this.nz = fine ? 36 : hi ? 30 : 10;
     const n = (this.nx + 1) * (this.nz + 1);
     const g = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
@@ -51,7 +56,7 @@ export class BedLoad {
     g.setAttribute("position", this.pos);
     g.setAttribute("color", this.col);
     g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
+    this.mesh = new THREE.Mesh(g, fine ? grainMaterial() : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
     this.mesh.visible = false;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
@@ -99,9 +104,10 @@ export class BedLoad {
       for (let i = 0; i <= this.nx; i++) {
         const u = (i / this.nx) * 2 - 1;
         const k = j * (this.nx + 1) + i;
-        const n = valueNoise(i * 0.9 + 7, j * 0.9) - 0.5 + (hash2(i, j) - 0.5) * 0.6;
+        const gx = (u * w) / 2, gz = (v * l) / 2;
+        const n = this.fine ? grainNoise(gx, gz) : valueNoise(i * 0.9 + 7, j * 0.9) - 0.5 + (hash2(i, j) - 0.5) * 0.6;
         const edge = Math.abs(u) > 0.999 || Math.abs(v) > 0.999;
-        const h = Math.max(0.02, heapHeight(f, u, v, rimH, heapH) + (edge ? 0 : n * lump * Math.min(1, f * 4)));
+        const h = Math.max(0.02, heapHeight(f, u, v, rimH, heapH) + (edge ? 0 : n * lump * 1.2 * Math.min(1, f * 4)));
         p[k * 3] = cx + (u * w) / 2;
         p[k * 3 + 1] = cy + h;
         p[k * 3 + 2] = cz + (v * l) / 2;
@@ -114,7 +120,7 @@ export class BedLoad {
   private paint(k: number, i: number, j: number, n: number, mat: number): void {
     const c = this.col.array as Float32Array;
     this.col3.setHex(MATERIALS[mat]!.color);
-    const shade = 0.85 + hash2(i + 31, j + 17) * 0.3 + n * 0.15;
+    const shade = this.fine ? grainShade(i, j) * (1 + n * 0.5) : 0.85 + hash2(i + 31, j + 17) * 0.3 + n * 0.15;
     c[k * 3] = this.col3.r * shade;
     c[k * 3 + 1] = this.col3.g * shade;
     c[k * 3 + 2] = this.col3.b * shade;
@@ -142,10 +148,10 @@ export class BedLoad {
         const fx = u01 * BED_NX - 0.5;
         const i0 = Math.floor(fx), tx = fx - i0;
         const h = (hAt(i0, j0) * (1 - tx) + hAt(i0 + 1, j0) * tx) * (1 - tz) + (hAt(i0, j0 + 1) * (1 - tx) + hAt(i0 + 1, j0 + 1) * tx) * tz;
-        const n = valueNoise(i * 0.9 + 7, j * 0.9) - 0.5 + (hash2(i, j) - 0.5) * 0.6;
+        const n = this.fine ? grainNoise((u01 - 0.5) * w, (w01 - 0.5) * l) : valueNoise(i * 0.9 + 7, j * 0.9) - 0.5 + (hash2(i, j) - 0.5) * 0.6;
         const edge = i === 0 || j === 0 || i === this.nx || j === this.nz;
         // Lumps only where there is material, so bare floor stays flat.
-        const hh = h > 0.03 ? Math.max(0.02, h + (edge ? 0 : n * lump * Math.min(1, h * 2))) : 0.01;
+        const hh = h > 0.03 ? Math.max(0.02, h + (edge ? 0 : n * lump * (this.fine ? 1.2 : 1) * Math.min(1, h * 2))) : 0.01;
         const k = j * (this.nx + 1) + i;
         p[k * 3] = cx + (u01 - 0.5) * w;
         p[k * 3 + 1] = cy + hh;

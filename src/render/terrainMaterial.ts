@@ -78,7 +78,7 @@ export function createTerrainMaterial(tex: TerrainTextures | null, opts: { noise
   // Shared terms.
   const n = normalWorld;
   const warp = opts.noise ? mx_noise_float(p.xz.mul(0.035)).mul(0.5) : float(0);
-  const macro = opts.noise ? mx_noise_float(p.xz.mul(0.018)).mul(0.14).add(mx_noise_float(p.xz.mul(0.09)).mul(0.07)).add(1) : float(1);
+  const macro = opts.noise ? mx_noise_float(p.xz.mul(0.018)).mul(0.14).add(mx_noise_float(p.xz.mul(0.09)).mul(0.07)).add(mx_noise_float(p.xz.mul(0.7)).mul(0.06)).add(1) : float(1);
   // Elevation used for the stratum test: a hair below the surface so a floor cut exactly to a
   // seam top reads as that seam, and bedding undulates a little rather than running dead level.
   const y = p.y.sub(0.08);
@@ -95,8 +95,16 @@ export function createTerrainMaterial(tex: TerrainTextures | null, opts: { noise
 
   // Detail in linear light with mean ~1 (packed in sRGB-ish gamma with mean 0.5).
   const dRaw = tex ? tri(tex.detail) : vec4(0.5);
-  const d = pow(dRaw, vec4(2.2)).div(0.2176);
-  const h = tex?.height ? tri(tex.height) : vec4(0.5);
+  const dBase = pow(dRaw, vec4(2.2)).div(0.2176);
+  // Second, finer top-down layer (0.55 m tile at a different phase) so the ground shows grain close
+  // up and the 3.2 m texture repeat disappears; fades out with distance to avoid shimmer.
+  const near = float(1).sub(smoothstep(25, 70, positionView.z.negate()));
+  const fineW = bw.y.mul(near).mul(0.35);
+  const uvFine = p.xz.div(0.55).add(vec2(0.37, 0.71));
+  const dFine = tex ? pow(texture(tex.detail, uvFine), vec4(2.2)).div(0.2176) : vec4(1);
+  const d = mix(dBase, dBase.mul(dFine), fineW);
+  const hBase = tex?.height ? tri(tex.height) : vec4(0.5);
+  const h = tex?.height ? hBase.add(texture(tex.height, uvFine).sub(0.5).mul(fineW.mul(1.1))) : hBase;
   const dRock = d.x;
   const dDirt = d.y;
   const dCoal = d.z;
