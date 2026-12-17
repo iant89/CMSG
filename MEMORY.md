@@ -51,7 +51,7 @@ Types: `bug`, `wrong-behavior`, `investigate`, `enhancement`. Status: `open`, `i
 
 - Reject silo and valley fill: belt/silo state in `src/sim/plant.ts` (`rejectBelt`, `siloT`, `drawSilo`, `siloGate` reset each substep in `world.ts`). Valley geometry and fill status in `src/sim/valleyGeom.ts` (no AI imports, avoids a generate->ai cycle); truck (`job: "reject"`) and dozer (`job: "dozer"`) AI in `src/sim/valley.ts`. Valley axis coords: d down-valley from the head, s to the right. Fill status is read from the terrain each time (no stored state). dt1 and dz1 start in auto at the valley. Render in `src/render/rejectView.ts`.
 - Loose dumped rock (spoil layer > 5 cm) now settles at repose 0.75 instead of 3.0 (`reposeSlope` in terrain.ts), otherwise tipped rejects stood as spikes.
-- `relaxBed` skips settled beds (`settled` flag); call sites that change a bed must clear it (bedDeposit/bedDrain/tampBed do). This kept the long haul tests within time.
+- `relaxBed` skips settled beds (`settled` flag); call sites that change a bed must clear it (bedDeposit/bedDrain/tampBed do). Slumping has a 1 cm dead band (`SLUMP_EPS`) so heaps really come to rest; without it beds trickled forever and were the top cost in the sim. CI runners are ~1.5x slower than the sandbox: give any test that runs more than a few sim-minutes an explicit timeout.
 - HT-60 arrival at STOCK now brakes near the route end; it used to overshoot onto the silo loop.
 
 - Ian merges PRs himself; do not merge.

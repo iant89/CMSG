@@ -61,6 +61,9 @@ export function bedTotal(g: BedGrid): number {
   return t;
 }
 
+/** Height difference (m) past repose below which a heap is treated as at rest. */
+const SLUMP_EPS = 0.01;
+
 function moveCell(g: BedGrid, from: number, to: number, amount: number): void {
   const have = g.vol[from]!;
   if (amount <= 0 || have <= 1e-9) return;
@@ -182,7 +185,7 @@ export function relaxBed(v: Truck, dt: number): void {
   const tilt = Math.tan((v.j[0] ?? 0) * 0.95);
   const total = bedTotal(g);
   // A settled heap with the body down stays settled until material is added, removed or tamped.
-  if (g.settled && tilt < 1e-6 && Math.abs(total - (g.settledTotal ?? -1)) < 1e-6) return;
+  if (g.settled && tilt < 1e-6 && Math.abs(total - (g.settledTotal ?? -1)) < 1e-4 * Math.max(1, total)) return;
   const vpm = volPerMetre(s, v.spec.capacity);
   const dxm = s.w / BED_NX;
   const dzm = s.l / BED_NZ;
@@ -204,7 +207,8 @@ export function relaxBed(v: Truck, dt: number): void {
           const bias = n === 2 ? tilt * dzm : n === 3 ? -tilt * dzm : 0;
           const nk = nj * BED_NX + ni;
           const diff = h - g.vol[nk]! / vpm + bias - REPOSE * dist;
-          if (diff <= 0) continue;
+          // 1 cm dead band so a heap actually comes to rest instead of trickling forever.
+          if (diff <= SLUMP_EPS) continue;
           const amt = Math.min(g.vol[k]! * 0.25, diff * 0.5 * vpm * rate);
           if (amt > 0) {
             moveCell(g, k, nk, amt);
