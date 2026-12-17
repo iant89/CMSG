@@ -4,7 +4,9 @@
  * Flow: haul trucks reverse to the dump pocket and tip through the grizzly into the receiving hopper.
  * A vibrating feeder under the hopper meters coal onto a belt that runs through a tunnel and up an
  * inclined gallery into the plant. The plant crushes, screens and washes the run-of-mine coal; clean
- * coal goes out on the stacker to the product stockpile and washery rejects go to the refuse bin.
+ * coal goes out on the stacker to the product stockpile. Washery rejects and grizzly oversize ride the
+ * reject conveyors to a truck loadout silo (see valley.ts for the trucks and the valley fill); when the
+ * silo is full they spill to the emergency refuse bin by the plant.
  */
 
 export interface BeltParcel {
@@ -33,6 +35,14 @@ export interface PlantState {
   feederOn: boolean;
   /** Current feeder output (t/s), for the HUD and the renderer. */
   feedRate: number;
+  /** Rejects riding the reject conveyors (plant to transfer tower to silo). */
+  rejectBelt: BeltParcel[];
+  /** Rejects held in the truck loadout silo (t). */
+  siloT: number;
+  /** Total rejects loaded out of the silo into trucks (t). */
+  loadedOutT: number;
+  /** Silo discharge gate open (a truck is being filled), for the renderer. Cleared by the world each step. */
+  siloGate: boolean;
 }
 
 export const PLANT = {
@@ -53,6 +63,19 @@ export const PLANT = {
   yield: 0.86,
   /** Price paid for clean coal ($/t). */
   pricePerT: 98,
+  /**
+   * Reject conveyors: from the plant to the transfer tower, then up to the top of the loadout silo (m).
+   * The renderer lays the two flights out along this total length.
+   */
+  rejectBeltLength: 118,
+  /** Truck loadout silo for washery rejects and grizzly oversize (t). About 30 DT-20 loads. */
+  siloCapT: 900,
+  /** Silo level at the start of a new game (left over from the previous shift). */
+  siloStartT: 300,
+  /** Discharge gate flow into a truck bed (t/s). */
+  siloGateTps: 1.6,
+  /** Bank density used to turn reject tonnes into bed / dump volume (t/m3). */
+  rejectDensity: 2.4,
 };
 
 export const newPlant = (): PlantState => ({
@@ -65,6 +88,10 @@ export const newPlant = (): PlantState => ({
   producedT: 0,
   feederOn: true,
   feedRate: 0,
+  rejectBelt: [],
+  siloT: PLANT.siloStartT,
+  loadedOutT: 0,
+  siloGate: false,
 });
 
 /** Space left in the hopper (t). */
@@ -81,9 +108,31 @@ export function receiveCoal(p: PlantState, tons: number): number {
   return take;
 }
 
-/** Rock that came in with a coal load is screened off on the grizzly and sent to refuse. */
+/** Rock that came in with a coal load is screened off on the grizzly and sent to the reject conveyor. */
 export function receiveReject(p: PlantState, tons: number): void {
-  p.rejectT += tons;
+  loadRejectBelt(p, tons);
+}
+
+/** Put rejects on the tail of the reject conveyor. */
+function loadRejectBelt(p: PlantState, tons: number): void {
+  if (tons <= 0) return;
+  const tail = p.rejectBelt[p.rejectBelt.length - 1];
+  if (tail && tail.s < 0.8) tail.t += tons;
+  else p.rejectBelt.push({ t: tons, s: 0 });
+}
+
+/** Rejects on the reject conveyors (t). */
+export const rejectBeltTonnes = (p: PlantState): number => p.rejectBelt.reduce((s, b) => s + b.t, 0);
+
+/** Room left in the loadout silo (t). */
+export const siloRoom = (p: PlantState): number => Math.max(0, PLANT.siloCapT - p.siloT);
+
+/** Draw up to `tons` out of the silo through the discharge gate. Returns what came out. */
+export function drawSilo(p: PlantState, tons: number): number {
+  const take = Math.max(0, Math.min(tons, p.siloT));
+  p.siloT -= take;
+  p.loadedOutT += take;
+  return take;
 }
 
 /**
@@ -115,14 +164,24 @@ export function stepPlant(p: PlantState, dt: number): number {
   const clean = processed * PLANT.yield;
   p.productT += clean;
   p.producedT += clean;
-  p.rejectT += processed - clean;
+  loadRejectBelt(p, processed - clean);
+  // Reject conveyors run to the top of the silo. When the silo is full the head chute diverts to the
+  // emergency refuse bin by the plant, so the plant never has to stop for a missing truck.
+  for (const b of p.rejectBelt) b.s += ds;
+  while (p.rejectBelt.length && p.rejectBelt[0]!.s >= PLANT.rejectBeltLength) {
+    const t = p.rejectBelt.shift()!.t;
+    const into = Math.min(t, siloRoom(p));
+    p.siloT += into;
+    p.rejectT += t - into;
+  }
   return clean;
 }
 
 /** Plain-data copy for saves. */
-export const savePlant = (p: PlantState): PlantState => ({ ...p, belt: p.belt.map((b) => ({ ...b })) });
+export const savePlant = (p: PlantState): PlantState => ({ ...p, belt: p.belt.map((b) => ({ ...b })), rejectBelt: p.rejectBelt.map((b) => ({ ...b })) });
 
 export function loadPlant(p: PlantState, s: Partial<PlantState> | undefined): void {
   Object.assign(p, newPlant(), s ?? {});
   p.belt = (s?.belt ?? []).map((b) => ({ t: b.t, s: b.s }));
+  p.rejectBelt = (s?.rejectBelt ?? []).map((b) => ({ t: b.t, s: b.s }));
 }

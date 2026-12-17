@@ -2,6 +2,7 @@ import { MATERIALS, Mat, MAT_COUNT, totalVolume } from "./materials";
 import { relaxBed, syncBed } from "./bedgrid";
 import { newShovelAI, newTruckAI, stepShovelAI, stepTruckAI, dumpLoad, type ShovelAI, type TruckAI } from "./ai";
 import type { RoadNetwork } from "./roads";
+import { newDozerAI, newRejectAI, stepDozerAI, stepRejectTruckAI, type DozerAI, type RejectAI } from "./valley";
 import { anchorGrade, heldEdgeY, bladePass, groundPlane, planeY, dozerBladeOffset, dozerBladeTilt, graderBladeOffset, graderBladeAngle, DOZER_BLADE, GRADER_BLADE, type BladeResult } from "./earthwork";
 import {
   DUMP_ANGLE, bucketStep, diggerDims, diggerTip, modeName, stepDiggerJoints, stepDrive, fwdOf,
@@ -28,13 +29,26 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** Engage autonomous operation for a vehicle where one is implemented. */
 export function canAutomate(v: Vehicle): boolean {
-  return v.spec.code === "HT-60" || v.spec.code === "EX-350";
+  return v.spec.code === "HT-60" || v.spec.code === "EX-350" || v.spec.code === "DT-20" || v.spec.code === "DZ-8";
 }
 export function setMode(v: Vehicle, mode: "idle" | "auto"): void {
   if (mode === "auto" && !canAutomate(v)) return;
   v.mode = mode;
   if (mode === "auto") {
-    if (v.spec.code === "HT-60") {
+    if (v.spec.code === "DT-20") {
+      // Reject silo truck: works out where it is and carries on from there.
+      const ai = (v.ai as RejectAI | null)?.job === "reject" ? (v.ai as RejectAI) : newRejectAI();
+      ai.state = "start";
+      ai.route = null;
+      ai.timer = 0;
+      v.ai = ai;
+    } else if (v.spec.code === "DZ-8") {
+      const ai = (v.ai as DozerAI | null)?.job === "dozer" ? (v.ai as DozerAI) : newDozerAI();
+      ai.state = "start";
+      ai.route = null;
+      ai.timer = 0;
+      v.ai = ai;
+    } else if (v.spec.code === "HT-60") {
       const ai = (v.ai as TruckAI | null) ?? newTruckAI();
       ai.route = null;
       ai.idx = 0;
@@ -60,6 +74,8 @@ export function stepVehicle(v: Vehicle, env: Env, roads: RoadNetwork, inp: Vehic
   }
   if (v.mode === "auto" && v.spec.code === "HT-60") return stepTruckAI(v, env, roads, dt);
   if (v.mode === "auto" && v.spec.code === "EX-350") return stepShovelAI(v, env, dt);
+  if (v.mode === "auto" && v.spec.code === "DT-20") return stepRejectTruckAI(v, env, roads, dt);
+  if (v.mode === "auto" && v.spec.code === "DZ-8") return stepDozerAI(v, env, roads, dt);
   if (v.mode === "player") return stepPlayerVehicle(v, env, inp, dt);
   // Parked: brakes on, arms rest.
   v.toolDrag = 0;

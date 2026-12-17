@@ -56,6 +56,8 @@ describe("player control of vehicles", () => {
   it("player can drive a truck and stop on brakes", () => {
     const w = new World();
     const v = w.vehicle("dt1")!;
+    // The DT-20 starts on the reject silo run; park it first so the player takes over a parked truck.
+    setMode(v, "idle");
     w.enter(v);
     const inp = emptyInput();
     inp.ly = 1;
@@ -152,7 +154,8 @@ describe("save/load", () => {
       if (i % 5 === 0) worst = Math.max(worst, ref.terrain.heightAt(ex.x, ex.z) - w.terrain.heightAt(ex.x, ex.z));
     }
     expect(worst).toBeLessThan(0.9);
-  });
+    // 40 sim-min of the whole site: ~3 s locally, slower on CI runners.
+  }, 60000);
 
   it("the bucket centres over the truck bed and tips once per pass", () => {
     const w = new World();
