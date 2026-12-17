@@ -6,11 +6,13 @@ export interface Settings {
   controlScale: number;
   lookSensitivity: number;
   showControls: boolean;
+  /** Short synthesised clicks when moving through menus. */
+  uiSounds: boolean;
 }
 const KEY = "cmsg.settings.v1";
 export const defaultSettings = (): Settings => {
   const coarse = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
-  return { quality: coarse ? "low" : "medium", autoResolution: true, leftHanded: false, controlScale: 1, lookSensitivity: 1, showControls: coarse };
+  return { quality: coarse ? "low" : "medium", autoResolution: true, leftHanded: false, controlScale: 1, lookSensitivity: 1, showControls: coarse, uiSounds: true };
 };
 export function loadSettings(): Settings {
   try {

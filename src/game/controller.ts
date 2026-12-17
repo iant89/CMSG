@@ -104,6 +104,9 @@ export class GameController {
   private lowFrames = 0;
   private highFrames = 0;
   private running = true;
+  /** Set by the pause menu: the sim and input stop, and the frozen scene re-renders only now and then. */
+  private paused = false;
+  private pausedRender = 0;
   private resizeObs: ResizeObserver;
 
   constructor(readonly canvas: HTMLCanvasElement, private renderer: THREE.WebGPURenderer, world: World, settings: Settings) {
@@ -153,6 +156,19 @@ export class GameController {
     this.input.sensitivity = s.lookSensitivity;
     this.pixelRatio = Math.min(devicePixelRatio, this.view.pixelRatioCap);
     this.resize();
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+  setPaused(p: boolean): void {
+    if (p === this.paused) return;
+    this.paused = p;
+    this.pausedRender = 1;
+    // Drop anything pressed while the menu was up so the machine does not lurch on resume.
+    this.input.poll();
+    this.input.consumeLook();
+    this.input.consumeEdges();
   }
 
   say(text: string): void {
@@ -246,6 +262,14 @@ export class GameController {
     this.last = now;
     if (dt <= 0) return;
     this.fpsAvg += (1 / dt - this.fpsAvg) * 0.05;
+    if (this.paused) {
+      // Keep the frozen frame fresh (resizes, orientation changes) without burning the battery.
+      this.pausedRender += dt;
+      if (this.pausedRender < 0.25) return;
+      this.pausedRender = 0;
+      this.view.render();
+      return;
+    }
     this.adaptResolution();
     this.tick(dt);
     this.view.update(dt);
