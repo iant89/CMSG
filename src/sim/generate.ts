@@ -13,6 +13,7 @@ import {
 } from "./materials";
 import { DEFAULT_TERRAIN, Terrain, type TerrainConfig } from "./terrain";
 import { RoadNetwork, densify, polylineLength, polylineMaxGrade, type RoadPoint } from "./roads";
+import { VALLEY, carveValley, toValley, valleyPoint, type ValleyGeom } from "./valleyGeom";
 
 /** Procedural generation of the inherited property: strata, faults, the existing strip pit and roads. */
 export const WORLD_SEED = 1927;
@@ -140,7 +141,11 @@ function cutPit(t: Terrain, seed: number): void {
 export interface WorldLayout {
   terrain: Terrain;
   roads: RoadNetwork;
+  valley: ValleyGeom;
 }
+
+/** Reject loadout silo: the top of the truck loop on the silo pad, where the access road arrives. */
+export const SILO_NODE = valleyPoint(VALLEY.loopD - VALLEY.lane, 0);
 
 /** Cut/fill a corridor to follow the designed road bed and flag cells as road. */
 function buildRoadBed(t: Terrain, pts: RoadPoint[], halfW: number, shoulder: number): void {
@@ -217,6 +222,8 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
     STOCK: s(L.junction2.x, L.junction2.z),
     SHOP: s(L.shopNode.x, L.shopNode.z),
   };
+  // The silo pad and the valley head sit at the dump pocket pad level.
+  nodeH.SILO = nodeH.STOCK!;
   // The pit floor beyond the ramp foot is open working ground: trucks drive the loading bay paths there.
   roads.addNode({ id: "LOAD", kind: "load", ...L.rampFoot });
   roads.addNode({ id: "J1", kind: "junction", ...L.rampTop });
@@ -224,6 +231,7 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
   roads.addNode({ id: "DUMP", kind: "dump", ...L.dumpNode });
   roads.addNode({ id: "STOCK", kind: "stock", ...L.stockNode });
   roads.addNode({ id: "SHOP", kind: "shop", ...L.shopNode });
+  roads.addNode({ id: "SILO", kind: "junction", ...SILO_NODE });
 
   const ctrl = (id: string, list: [number, number][]) => {
     // Interior heights follow a smoothed version of the terrain; end heights are the node heights.
@@ -241,6 +249,8 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
     { id: "J2-DUMP", a: "J2", b: "DUMP", list: [[L.junction2.x, L.junction2.z], [102, -30], [L.dumpNode.x, L.dumpNode.z]] },
     // Plant approach: straight past the dump pocket to the staging point, then the truck reverses in.
     { id: "J2-STOCK", a: "J2", b: "STOCK", list: [[L.junction2.x, L.junction2.z], [114, 0], [L.stockNode.x, L.stockNode.z]] },
+    // Reject silo access: off the plant approach, round to the top of the silo truck loop.
+    { id: "J2-SILO", a: "J2", b: "SILO", list: [[L.junction2.x, L.junction2.z], [109, -6], [SILO_NODE.x - 5, SILO_NODE.z], [SILO_NODE.x, SILO_NODE.z]] },
     { id: "J1-SHOP", a: "J1", b: "SHOP", list: [[L.rampTop.x, L.rampTop.z], [88, 70], [L.shopNode.x, L.shopNode.z]] },
   ];
 
@@ -269,6 +279,11 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
   const plantH = s(P.building.x, P.building.z - 4);
   levelPad(t, 115, 70, 22, 15, plantH);
   levelPad(t, L.shopNode.x, L.shopNode.z, 16, 14, nodeH.SHOP!);
+  // Reject silo pad: the truck loop and the silo, running south to the head of the valley.
+  const silo = valleyPoint((VALLEY.loopD - VALLEY.lane - 1) / 2, 0);
+  levelPad(t, silo.x, silo.z, 14, (VALLEY.lane + 1 - VALLEY.loopD) / 2 + 0.5, nodeH.SILO);
+  const valley: ValleyGeom = { rimH: nodeH.SILO };
+  carveValley(t, valley, seed);
   for (const b of built) {
     buildRoadBed(t, b.pts, 5, 4);
     roads.addEdge({
@@ -300,7 +315,7 @@ export function generateWorld(cfg: TerrainConfig = DEFAULT_TERRAIN, seed = WORLD
   t.unstable.clear();
   for (let c = 0; c < t.chunksPerSide * t.chunksPerSide; c++) t.dirty.add(c);
   t.version = 1;
-  return { terrain: t, roads };
+  return { terrain: t, roads, valley };
 }
 
 /** Deterministic tree placements outside the pit and road corridors. */
@@ -322,6 +337,12 @@ export function treePositions(t: Terrain, count = 260, seed = WORLD_SEED): { x: 
     if (Math.hypot(x - LAYOUT.shopNode.x, z - LAYOUT.shopNode.z) < 24) continue;
     // Plant corridor: dump pocket, buried feeder tunnel, feed gallery, refuse bin and product stockpile.
     if (x > 88 && z > -8 && z < 110) continue;
+    // Reject silo pad and the valley being filled.
+    if (x > 100 && z < -8 && z > -50) continue;
+    if (z < -30 && x > 40) {
+      const q = toValley(x, z);
+      if (q.d > -2 && Math.abs(q.s) < VALLEY.floorHalf + VALLEY.depth / VALLEY.sideSlope + 4) continue;
+    }
     if (Math.hypot(x - LAYOUT.player.x, z - LAYOUT.player.z) < 22) continue;
     // Keep clear of road cells within 7 m.
     let near = false;

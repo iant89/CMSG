@@ -11,6 +11,7 @@ import { buildShop, treeGeometries } from "./props";
 import { triangleCount } from "./kit";
 import { TerrainView } from "./terrainView";
 import { PlantView } from "./plantView";
+import { RejectView } from "./rejectView";
 
 export interface Quality {
   name: "low" | "medium" | "high";
@@ -39,9 +40,9 @@ export interface Quality {
   propLod: number;
 }
 export const QUALITY: Record<Quality["name"], Quality> = {
-  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 35, vehicleUltra: 0, terrainDetail: 70, terrainSubdiv: 2, terrainNear: 30, terrainNearSubdiv: 3, terrainTex: 512, terrainBump: false, treeLod: 35, propLod: 90 },
-  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, vehicleUltra: 15, terrainDetail: 120, terrainSubdiv: 2, terrainNear: 45, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 70, propLod: 180 },
-  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, vehicleUltra: 30, terrainDetail: 220, terrainSubdiv: 3, terrainNear: 60, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 140, propLod: 400 },
+  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 80, vehicleUltra: 0, terrainDetail: 70, terrainSubdiv: 2, terrainNear: 30, terrainNearSubdiv: 3, terrainTex: 512, terrainBump: false, treeLod: 35, propLod: 90 },
+  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 140, vehicleUltra: 15, terrainDetail: 120, terrainSubdiv: 2, terrainNear: 45, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 70, propLod: 180 },
+  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 240, vehicleUltra: 30, terrainDetail: 220, terrainSubdiv: 3, terrainNear: 60, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 140, propLod: 400 },
 };
 
 export type CameraMode = "third" | "first";
@@ -76,6 +77,7 @@ export class GameView {
   private rainPos: Float32Array;
   private snowPts: ParticleSystem;
   private plant: PlantView;
+  private reject: RejectView;
   private quality: Quality = QUALITY.medium;
   private lastSnow = 0;
   private lastWetRefresh = 0;
@@ -135,7 +137,10 @@ export class GameView {
     this.plant = new PlantView(world);
     const plantStatic = this.buildPropLod(this.plant.hi, this.plant.lo, LAYOUT.plant.building.x, LAYOUT.plant.building.z - 25);
     const shop = this.buildPropLod(buildShop(world.terrain, true), buildShop(world.terrain, false), LAYOUT.shopNode.x, LAYOUT.shopNode.z);
-    this.scene.add(plantStatic, this.plant.group, shop, this.player);
+    // Reject conveyors and the truck loadout silo over the valley fill.
+    this.reject = new RejectView(world);
+    const rejectStatic = this.buildPropLod(this.reject.hi, this.reject.lo, this.reject.centre.x, this.reject.centre.z + 20);
+    this.scene.add(plantStatic, this.plant.group, rejectStatic, this.reject.group, shop, this.player);
     this.buildTrees();
     for (const v of world.vehicles) this.addVehicleView(v);
     world.fx = (k, x, y, z, n, mat) => this.emit(k, x, y, z, n, mat);
@@ -385,6 +390,7 @@ export class GameView {
     this.debris.update(dt, wx, wz);
     this.smoke.update(dt, wx, wz);
     this.plant.update(dt, 1 - daylight(w.sun.elevation));
+    this.reject.update(dt);
   }
 
   private updateSky(dt: number): void {

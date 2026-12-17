@@ -1,4 +1,5 @@
 import type { PlantState } from "./plant";
+import type { ValleyGeom } from "./valleyGeom";
 import { MATERIALS, Mat, MAT_COUNT, newVolumes, totalVolume, mass, dominantMaterial, type Volumes } from "./materials";
 import type { Terrain } from "./terrain";
 import { bedDeposit, type BedGrid } from "./bedgrid";
@@ -151,10 +152,12 @@ export interface Stats {
   coalDeliveredT: number;
   spoilDumpedM3: number;
   loadsHauled: number;
+  /** Reject loads tipped in the valley fill by the silo truck (not counted in loadsHauled). */
+  rejectLoads: number;
   fuelUsed: number;
   cash: number;
 }
-export const newStats = (): Stats => ({ coalMinedT: 0, overburdenM3: 0, coalDeliveredT: 0, spoilDumpedM3: 0, loadsHauled: 0, fuelUsed: 0, cash: 25000 });
+export const newStats = (): Stats => ({ coalMinedT: 0, overburdenM3: 0, coalDeliveredT: 0, spoilDumpedM3: 0, loadsHauled: 0, rejectLoads: 0, fuelUsed: 0, cash: 25000 });
 
 export type FxKind = "dust" | "rock" | "coal" | "mud" | "exhaust" | "spark";
 export interface Env {
@@ -164,6 +167,8 @@ export interface Env {
   stats: Stats;
   /** Coal preparation plant (dump pocket hopper). Absent in bare test environments. */
   plant?: PlantState;
+  /** Valley fill geometry (reject trucks and the valley dozer). Absent in bare test environments. */
+  valley?: ValleyGeom;
   fx: (kind: FxKind, x: number, y: number, z: number, n: number, mat?: Mat) => void;
   rand: () => number;
 }
