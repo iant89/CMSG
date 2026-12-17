@@ -39,7 +39,7 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | BH-420 backhoe loader | ✅ | ✅ front loader and rear digging arm |
 | LT-500 lube truck | ✅ | ✅ refuels nearby machines (costs cash) |
 | MT-450 mechanic truck | ✅ | ✅ repairs wear on nearby machines (costs cash); crane is visual |
-| DT-20 dump truck | ✅ | 🟡 tips and spreads gravel as road surface; no crusher loading station |
+| DT-20 dump truck | ✅ | ✅ tips and spreads gravel as road surface; autonomous reject hauling (fills under the reject silo, backs down to tip at the valley fill face); no crusher loading station |
 | Walk mode (foreman) | ✅ | ✅ |
 
 ## SRS sections beyond milestone 1
@@ -58,7 +58,7 @@ Legend: ✅ operational and tested · 🟡 partial (limits noted) · ❌ not imp
 | Employees, shifts, fatigue | ❌ |
 | MSHA inspections | ❌ |
 | Economy | 🟡 cash, coal sales at $85/t, fuel/repair costs only |
-| Coal processing plant & quality tracking | 🟡 Dump pocket hopper (160 t) → underground vibrating feeder → tunnel/gallery belt → crush/screen/wash (86% yield) → clean coal stockpile and refuse (src/sim/plant.ts). Feeder start/stop on the Mine tab. Clean coal is sold as produced. No coal quality (ash/sulfur), product shipping or plant breakdowns yet. |
+| Coal processing plant & quality tracking | 🟡 Dump pocket hopper (160 t) → underground vibrating feeder → tunnel/gallery belt → crush/screen/wash (86% yield) → clean coal stockpile and refuse (src/sim/plant.ts). Feeder start/stop on the Mine tab. Refuse rides reject belts to a 900 t silo; the DT-20 hauls it to a valley fill that the DZ-8 spreads in lifts (`src/sim/valley.ts`); overflow goes to the refuse bin. Clean coal is sold as produced. No coal quality (ash/sulfur), product shipping or plant breakdowns yet. |
 | Maintenance (failures, parts) | 🟡 wear → derate; no failures or parts |
 | Audio | ❌ |
 | Property expansion, contracts, finance screens | ❌ |

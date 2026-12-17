@@ -56,6 +56,8 @@ describe("player control of vehicles", () => {
   it("player can drive a truck and stop on brakes", () => {
     const w = new World();
     const v = w.vehicle("dt1")!;
+    // The DT-20 starts on the reject silo run; park it first so the player takes over a parked truck.
+    setMode(v, "idle");
     w.enter(v);
     const inp = emptyInput();
     inp.ly = 1;

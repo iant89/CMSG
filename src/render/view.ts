@@ -11,6 +11,7 @@ import { buildShop, treeGeometries } from "./props";
 import { triangleCount } from "./kit";
 import { TerrainView } from "./terrainView";
 import { PlantView } from "./plantView";
+import { RejectView } from "./rejectView";
 
 export interface Quality {
   name: "low" | "medium" | "high";
@@ -76,6 +77,7 @@ export class GameView {
   private rainPos: Float32Array;
   private snowPts: ParticleSystem;
   private plant: PlantView;
+  private reject: RejectView;
   private quality: Quality = QUALITY.medium;
   private lastSnow = 0;
   private lastWetRefresh = 0;
@@ -135,7 +137,10 @@ export class GameView {
     this.plant = new PlantView(world);
     const plantStatic = this.buildPropLod(this.plant.hi, this.plant.lo, LAYOUT.plant.building.x, LAYOUT.plant.building.z - 25);
     const shop = this.buildPropLod(buildShop(world.terrain, true), buildShop(world.terrain, false), LAYOUT.shopNode.x, LAYOUT.shopNode.z);
-    this.scene.add(plantStatic, this.plant.group, shop, this.player);
+    // Reject conveyors and the truck loadout silo over the valley fill.
+    this.reject = new RejectView(world);
+    const rejectStatic = this.buildPropLod(this.reject.hi, this.reject.lo, this.reject.centre.x, this.reject.centre.z + 20);
+    this.scene.add(plantStatic, this.plant.group, rejectStatic, this.reject.group, shop, this.player);
     this.buildTrees();
     for (const v of world.vehicles) this.addVehicleView(v);
     world.fx = (k, x, y, z, n, mat) => this.emit(k, x, y, z, n, mat);
@@ -385,6 +390,7 @@ export class GameView {
     this.debris.update(dt, wx, wz);
     this.smoke.update(dt, wx, wz);
     this.plant.update(dt, 1 - daylight(w.sun.elevation));
+    this.reject.update(dt);
   }
 
   private updateSky(dt: number): void {
