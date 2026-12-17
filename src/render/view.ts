@@ -40,9 +40,9 @@ export interface Quality {
   propLod: number;
 }
 export const QUALITY: Record<Quality["name"], Quality> = {
-  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 35, vehicleUltra: 0, terrainDetail: 70, terrainSubdiv: 2, terrainNear: 30, terrainNearSubdiv: 3, terrainTex: 512, terrainBump: false, treeLod: 35, propLod: 90 },
-  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 80, vehicleUltra: 15, terrainDetail: 120, terrainSubdiv: 2, terrainNear: 45, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 70, propLod: 180 },
-  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 160, vehicleUltra: 30, terrainDetail: 220, terrainSubdiv: 3, terrainNear: 60, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 140, propLod: 400 },
+  low: { name: "low", pixelRatioCap: 1, shadows: false, shadowMap: 1024, particles: 0.35, trees: 80, viewDistance: 420, vehicleLod: 80, vehicleUltra: 0, terrainDetail: 70, terrainSubdiv: 2, terrainNear: 30, terrainNearSubdiv: 3, terrainTex: 512, terrainBump: false, treeLod: 35, propLod: 90 },
+  medium: { name: "medium", pixelRatioCap: 1.5, shadows: true, shadowMap: 2048, particles: 0.7, trees: 180, viewDistance: 600, vehicleLod: 140, vehicleUltra: 15, terrainDetail: 120, terrainSubdiv: 2, terrainNear: 45, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 70, propLod: 180 },
+  high: { name: "high", pixelRatioCap: 2, shadows: true, shadowMap: 4096, particles: 1, trees: 260, viewDistance: 900, vehicleLod: 240, vehicleUltra: 30, terrainDetail: 220, terrainSubdiv: 3, terrainNear: 60, terrainNearSubdiv: 4, terrainTex: 1024, terrainBump: true, treeLod: 140, propLod: 400 },
 };
 
 export type CameraMode = "third" | "first";
